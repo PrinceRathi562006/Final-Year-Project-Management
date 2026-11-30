@@ -31,6 +31,7 @@ export default function PendingRequests() {
     const studentName = request.student?.name || "the student";
     try {
       await dispatch(respondToTeacherRequest({ requestId: request._id, action })).unwrap();
+      dispatch(fetchTeacherRequestHistory());
       toast.success(action === "accept" ? `${studentName} has been assigned to you.` : `Request from ${studentName} declined.`);
     } catch (error) { toast.error(error || "Could not update this request."); }
   };

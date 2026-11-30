@@ -6,6 +6,24 @@ const userService = require("../services/userServices");
 const notificationService = require("../services/notificationServices");
 const Project = require("../models/project");
 const User = require("../models/User");
+const fs = require("fs");
+const path = require("path");
+
+const resolveTeacherFilePath = (storedPath, projectId) => {
+  const uploadsRoot = path.resolve(__dirname, "../uploads");
+  const projectDirectory = path.resolve(uploadsRoot, "projects", projectId);
+  const rawPath = String(storedPath || "");
+  const candidate = path.resolve(rawPath);
+  const isInside = (directory, target) => target.startsWith(`${directory}${path.sep}`);
+  if (isInside(projectDirectory, candidate)) return candidate;
+  const pathParts = rawPath.split(/[\\/]+/).filter(Boolean);
+  const uploadsIndex = pathParts.map((part) => part.toLowerCase()).lastIndexOf("uploads");
+  if (uploadsIndex >= 0 && uploadsIndex < pathParts.length - 1) {
+    const fallback = path.resolve(uploadsRoot, ...pathParts.slice(uploadsIndex + 1));
+    if (isInside(uploadsRoot, fallback)) return fallback;
+  }
+  return null;
+};
 
 const getDashboard = asyncHandler(async (req, res) => {
   const teacherId = req.user._id;
@@ -88,6 +106,50 @@ const getAssignedStudents = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: { students: roster, total: roster.length } });
 });
 
+const getAssignedFiles = asyncHandler(async (req, res) => {
+  const students = await User.find({ role: "Student", supervisor: req.user._id }).select("_id").lean();
+  const studentIds = students.map((student) => student._id);
+  const projects = studentIds.length ? await Project.find({ student: { $in: studentIds } })
+    .select("student title files")
+    .populate("student", "name email department")
+    .sort({ updatedAt: -1 })
+    .lean() : [];
+  const files = projects.flatMap((project) => (project.files || []).map((file) => ({
+    _id: file._id,
+    originalName: file.originalName || "Project file",
+    fileType: file.fileType || "application/octet-stream",
+    uploadedAt: file.uploadedAt || null,
+    projectId: project._id,
+    projectTitle: project.title,
+    student: project.student ? { _id: project.student._id, name: project.student.name, email: project.student.email, department: project.student.department } : null,
+  })));
+  files.sort((a, b) => new Date(b.uploadedAt || 0) - new Date(a.uploadedAt || 0));
+  res.status(200).json({ success: true, data: { files, total: files.length } });
+});
+
+const downloadAssignedFile = asyncHandler(async (req, res, next) => {
+  const { projectId, fileId } = req.params;
+  if (!mongoose.isValidObjectId(projectId) || !mongoose.isValidObjectId(fileId)) {
+    return next(new ErrorHandler("Invalid project or file ID", 400));
+  }
+  const project = await Project.findById(projectId).select("student files").lean();
+  if (!project) return next(new ErrorHandler("Project not found", 404));
+  const assignedStudent = await User.exists({ _id: project.student, role: "Student", supervisor: req.user._id });
+  if (!assignedStudent) return next(new ErrorHandler("You can only access files from your assigned students", 403));
+  const file = (project.files || []).find((item) => String(item._id) === fileId);
+  if (!file) return next(new ErrorHandler("Project file not found", 404));
+  const filePath = resolveTeacherFilePath(file.fileUrl, projectId);
+  if (!filePath) return next(new ErrorHandler("Invalid project file location", 400));
+  try {
+    await fs.promises.access(filePath, fs.constants.R_OK);
+  } catch {
+    return next(new ErrorHandler("The stored project file is unavailable", 404));
+  }
+  return res.download(filePath, path.basename(file.originalName || filePath), (error) => {
+    if (error && !res.headersSent) next(error);
+  });
+});
+
 const respondToRequest = asyncHandler(async (req, res, next) => {
   const { requestId } = req.params;
   const { action } = req.body;
@@ -124,4 +186,4 @@ const respondToRequest = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: { request }, message: `Request ${action}ed successfully` });
 });
 
-module.exports = { getDashboard, getAssignedStudents, getPendingRequests, getRequestHistory, respondToRequest };
+module.exports = { getDashboard, getAssignedStudents, getAssignedFiles, downloadAssignedFile, getPendingRequests, getRequestHistory, respondToRequest };
