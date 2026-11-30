@@ -36,6 +36,8 @@ const deleteUser = async (id) => {
           { $set: { supervisor: null } },
           { session },
         );
+        const Project = require("../models/project");
+        await Project.updateMany({ supervisor: user._id }, { $set: { supervisor: null } }, { session });
       }
 
       if (user.role === "Student") {
@@ -44,6 +46,20 @@ const deleteUser = async (id) => {
           { $pull: { assignedStudents: user._id } },
           { session },
         );
+        const Project = require("../models/project");
+        const SupervisorRequest = require("../models/supervisorRequest");
+        const Notification = require("../models/notification");
+        const Deadline = require("../models/deadline");
+        const projects = await Project.find({ student: user._id }).select("_id").session(session);
+        await Project.deleteMany({ student: user._id }, { session });
+        await Deadline.deleteMany({ project: { $in: projects.map((project) => project._id) } }, { session });
+        await SupervisorRequest.deleteMany({ student: user._id }, { session });
+        await Notification.deleteMany({ user: user._id }, { session });
+      }
+
+      if (user.role === "Teacher") {
+        const SupervisorRequest = require("../models/supervisorRequest");
+        await SupervisorRequest.deleteMany({ supervisor: user._id }, { session });
       }
 
       await user.deleteOne({ session });
@@ -56,12 +72,13 @@ const deleteUser = async (id) => {
   return deletedUser;
 };
 
-const assignSupervisor = async (studentId, supervisorId) => {
-  const session = await User.startSession();
+const assignSupervisor = async (studentId, supervisorId, options = {}) => {
+  const ownsSession = !options.session;
+  const session = options.session || await User.startSession();
   let previousSupervisorId = null;
 
   try {
-    await session.withTransaction(async () => {
+    const performAssignment = async () => {
       const student = await User.findById(studentId).session(session);
       if (!student || student.role !== "Student") {
         const error = new Error("Student not found");
@@ -91,14 +108,14 @@ const assignSupervisor = async (studentId, supervisorId) => {
           supervisor: teacher._id,
           _id: { $ne: student._id },
         }).session(session);
-        if (Number(teacher.maxStudents) > 0 && assignedCount >= Number(teacher.maxStudents)) {
+        if (assignedCount >= Number(teacher.maxStudents || 0)) {
           const error = new Error(`${teacher.name} has reached their student capacity`);
           error.statusCode = 400;
           throw error;
         }
 
         await User.updateOne(
-          { _id: teacher._id, role: "Teacher" },
+          { _id: teacher._id, role: "Teacher", assignedStudents: { $ne: student._id } },
           { $addToSet: { assignedStudents: student._id } },
           { session },
         );
@@ -114,11 +131,20 @@ const assignSupervisor = async (studentId, supervisorId) => {
 
       student.supervisor = supervisorId || null;
       await student.save({ session });
-    });
+      const Project = require("../models/project");
+      await Project.updateMany(
+        { student: student._id },
+        { $set: { supervisor: supervisorId || null } },
+        { session },
+      );
+    };
+    if (ownsSession) await session.withTransaction(performAssignment);
+    else await performAssignment();
   } finally {
-    await session.endSession();
+    if (ownsSession) await session.endSession();
   }
 
+  if (options.returnUpdated === false) return null;
   const updatedStudent = await User.findById(studentId)
     .select("-password -resetPasswordToken -resetPasswordExpires")
     .populate("supervisor", "name email department role");

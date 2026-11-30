@@ -10,6 +10,7 @@ import {
   Check,
   CalendarDays,
   CircleHelp,
+  Clock3,
   FileText,
   GraduationCap,
   Mail,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import {
   clearSupervisorRequestError,
+  fetchSupervisorRequest,
   fetchAllSupervisors,
   fetchProject,
   getSupervisor,
@@ -68,6 +70,7 @@ export default function SupervisorPage() {
     supervisorError,
     supervisorRequest,
     isRequestingSupervisor,
+    isLoadingSupervisorRequest,
     supervisorRequestError,
   } = useSelector((state) => state.student || {});
   const { authUser } = useSelector((state) => state.auth || {});
@@ -81,6 +84,7 @@ export default function SupervisorPage() {
   useEffect(() => {
     dispatch(fetchProject());
     dispatch(getSupervisor());
+    dispatch(fetchSupervisorRequest());
     dispatch(fetchAllSupervisors());
   }, [dispatch]);
 
@@ -89,7 +93,7 @@ export default function SupervisorPage() {
       setShowRequestModal(false);
       setRequestMessage("");
       setSelectedSupervisor(null);
-      toast.success("Supervisor request sent successfully.");
+      if (supervisorRequest.status === "pending") toast.success("Supervisor request sent successfully.");
     }
   }, [supervisorRequest]);
 
@@ -195,7 +199,7 @@ export default function SupervisorPage() {
             <div className="supervisor-project-empty"><FileText size={18} /><span>No project proposal found yet.</span><Link to="/student/submit-proposal">Create a proposal <ArrowUpRight size={14} /></Link></div>
           )}
         </section>
-        {supervisorRequest && !supervisor && <div className="supervisor-request-notice" role="status"><MessageSquareText size={16} /> Your supervisor request is pending review.</div>}
+        {!supervisor && (isLoadingSupervisorRequest ? <div className="supervisor-request-notice" role="status"><MessageSquareText size={16} /> Checking your request status…</div> : supervisorRequest && <div className="supervisor-request-notice" role="status"><MessageSquareText size={16} /> Your request to {supervisorRequest.supervisor?.name || "a supervisor"} is pending review.</div>)}
 
         <section className="supervisor-directory__overview" aria-label="Directory overview">
           <div className="supervisor-overview-card"><span className="supervisor-overview-card__icon"><UsersRound size={17} /></span><span><small>FACULTY IN DIRECTORY</small><strong>{isLoadingSupervisors && !supervisors.length ? "—" : supervisors.length}</strong></span></div>
@@ -265,8 +269,8 @@ export default function SupervisorPage() {
                       </div>
                       <div className={`supervisor-card__contact${isSelected ? " is-expanded" : ""}`}>
                         <span>{isSelected ? "Have an idea in mind?" : "Connect about a project"}</span>
-                        {isCurrent ? <span className="supervisor-card__assigned"><Check size={13} /> Assigned</span> : (
-                          <button type="button" className="supervisor-card__request" onClick={() => handleOpenRequest(person)} disabled={Boolean(supervisor) || Boolean(supervisorRequest)}>
+                        {isCurrent ? <span className="supervisor-card__assigned"><Check size={13} /> Assigned</span> : supervisorRequest?.supervisor?._id === person._id ? <span className="supervisor-card__assigned"><Clock3 size={13} /> Request pending</span> : (
+                          <button type="button" className="supervisor-card__request" onClick={() => handleOpenRequest(person)} disabled={Boolean(supervisor) || Boolean(supervisorRequest) || isLoadingSupervisorRequest}>
                             <MessageSquareText size={13} /> Request guide <ArrowUpRight size={13} />
                           </button>
                         )}
@@ -304,7 +308,7 @@ export default function SupervisorPage() {
             <textarea id="supervisor-request-message" value={requestMessage} onChange={(event) => setRequestMessage(event.target.value)} maxLength={250} rows={4} placeholder="Briefly explain why you are contacting this supervisor and how your interests connect." required />
             <small className="supervisor-request-modal__counter">{requestMessage.length}/250 characters</small>
             {supervisorRequestError && <p className="supervisor-request-modal__error" role="alert"><CircleHelp size={15} /> {supervisorRequestError}</p>}
-            {!project && <p className="supervisor-request-modal__hint">You can send a request before creating a project proposal.</p>}
+            {!project && <p className="supervisor-request-modal__hint">Create a project proposal first so the supervisor can review your project along with your introduction.</p>}
             <footer><button className="supervisor-request-modal__cancel" type="button" onClick={handleCloseRequest} disabled={isRequestingSupervisor}><ArrowLeft size={14} /> Back</button><button className="supervisor-request-modal__submit" type="submit" disabled={isRequestingSupervisor || !requestMessage.trim()}>{isRequestingSupervisor ? "Sending..." : "Send request"}<Send size={14} /></button></footer>
           </form>
         </section>

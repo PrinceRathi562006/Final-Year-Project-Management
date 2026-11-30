@@ -28,6 +28,13 @@ const studentNavigation = [
   { to: "/student/notifications", label: "Notifications" },
 ];
 
+const teacherNavigation = [
+  { to: "/teacher", label: "Home", end: true },
+  { to: "/teacher/requests", label: "Requests" },
+  { to: "/teacher/students", label: "Students" },
+  { to: "/teacher/files", label: "Project files" },
+];
+
 const DashboardLayout = ({ userRole }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [theme, setTheme] = useState(() => window.localStorage.getItem("manage-students-theme") === "light" ? "light" : "dark");
@@ -35,9 +42,10 @@ const DashboardLayout = ({ userRole }) => {
   const isAdminLanding = userRole === "Admin" && location.pathname === "/admin";
   const isAdminWorkspace = userRole === "Admin" && /^\/admin\/(students|teachers|assign-supervisor|projects|deadlines)\/?$/.test(location.pathname);
   const isStudentWorkspace = userRole === "Student" && /^\/student(?:\/(submit-proposal|upload-files|supervisor|feedback|notifications))?\/?$/.test(location.pathname);
-  const useAdminFrame = isAdminLanding || isAdminWorkspace || isStudentWorkspace;
+  const isTeacherWorkspace = userRole === "Teacher" && /^\/teacher(?:\/(requests|students|files))?\/?$/.test(location.pathname);
+  const useAdminFrame = isAdminLanding || isAdminWorkspace || isStudentWorkspace || isTeacherWorkspace;
   const { authUser } = useSelector((state) => state.auth);
-  const activeTheme = userRole === "Admin" ? "light" : theme;
+  const activeTheme = userRole === "Admin" || userRole === "Teacher" ? "light" : theme;
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
@@ -90,13 +98,13 @@ const DashboardLayout = ({ userRole }) => {
   }, [isAdminWorkspace, location.pathname]);
 
   return (
-    <div className={`min-h-screen bg-slate-50 ${isAdminLanding ? "admin-landing-shell" : isAdminWorkspace ? "admin-workspace-shell" : isStudentWorkspace ? "admin-workspace-shell student-workspace-shell" : "pt-[66px]"}`} data-theme={activeTheme}>
+    <div className={`min-h-screen bg-slate-50 ${isAdminLanding ? "admin-landing-shell" : isTeacherWorkspace ? "admin-workspace-shell teacher-workspace-shell" : isAdminWorkspace ? "admin-workspace-shell" : isStudentWorkspace ? "admin-workspace-shell student-workspace-shell" : "pt-[66px]"}`} data-theme={activeTheme}>
       {isAdminWorkspace && <div className="admin-scroll-scene" aria-hidden="true"><Suspense fallback={null}><AdminScrollScene /></Suspense></div>}
-      {(isAdminWorkspace || isStudentWorkspace) && <header className={`admin-workspace-header${isStudentWorkspace ? " student-workspace-header" : ""}`}>
-        <NavLink className="admin-workspace-brand" to={isStudentWorkspace ? "/student" : "/admin"}><span className="admin-workspace-brand__mark"><BookOpen size={17} /></span><span className="admin-workspace-brand__copy">{isStudentWorkspace ? "STUDENT FIELDNOTES" : "PROJECT OFFICE"}<small>FIELDNOTES · 2026</small></span></NavLink>
-        <nav aria-label={isStudentWorkspace ? "Student workspace" : "Admin workspace"}>{(isStudentWorkspace ? studentNavigation : adminNavigation).map((item) => <NavLink key={item.to} to={item.to} end={item.end}>{item.label}</NavLink>)}</nav>
-        <div className="admin-workspace-account"><span className="admin-workspace-avatar" aria-hidden="true">{(authUser?.name || "A").trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span><span>{authUser?.name || "Administrator"}</span><button type="button" onClick={async () => { try { await dispatch(logout()).unwrap(); navigate("/login", { replace: true }); } catch { /* Keep the current workspace when sign out fails. */ } }} title="Sign out" aria-label="Sign out"><LogOut size={16} /></button></div>
-        {!isStudentWorkspace && <div className="admin-workspace-scene-stage" aria-hidden="true"><Suspense fallback={null}><WorkspaceScene mode="dashboard" /></Suspense></div>}
+      {(isAdminWorkspace || isStudentWorkspace || isTeacherWorkspace) && <header className={`admin-workspace-header${isStudentWorkspace ? " student-workspace-header" : ""}${isTeacherWorkspace ? " teacher-workspace-header" : ""}`}>
+        <NavLink className="admin-workspace-brand" to={isStudentWorkspace ? "/student" : isTeacherWorkspace ? "/teacher" : "/admin"}><span className="admin-workspace-brand__mark"><BookOpen size={17} /></span><span className="admin-workspace-brand__copy">{isStudentWorkspace ? "STUDENT FIELDNOTES" : isTeacherWorkspace ? "FACULTY FIELDNOTES" : "PROJECT OFFICE"}<small>FIELDNOTES · 2026</small></span></NavLink>
+        <nav aria-label={isStudentWorkspace ? "Student workspace" : isTeacherWorkspace ? "Faculty workspace" : "Admin workspace"}>{(isStudentWorkspace ? studentNavigation : isTeacherWorkspace ? teacherNavigation : adminNavigation).map((item) => <NavLink key={item.to} to={item.to} end={item.end}>{item.label}</NavLink>)}</nav>
+        <div className="admin-workspace-account"><span className="admin-workspace-avatar" aria-hidden="true">{(authUser?.name || "A").trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span><span>{authUser?.name || (isTeacherWorkspace ? "Faculty member" : "Administrator")}</span><button type="button" onClick={async () => { try { await dispatch(logout()).unwrap(); navigate("/login", { replace: true }); } catch { /* Keep the current workspace when sign out fails. */ } }} title="Sign out" aria-label="Sign out"><LogOut size={16} /></button></div>
+        {!isStudentWorkspace && !isTeacherWorkspace && <div className="admin-workspace-scene-stage" aria-hidden="true"><Suspense fallback={null}><WorkspaceScene mode="dashboard" /></Suspense></div>}
       </header>}
       {/* Navbar */}
       {!useAdminFrame && <Navbar

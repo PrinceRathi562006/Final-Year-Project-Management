@@ -6,6 +6,7 @@ const {errorMiddleware} = require('./middlewares/error');
 const authRouter = require('./router/userRoute.js');
 const adminRouter = require('./router/adminRoutes.js')
 const studentRouter = require('./router/studentRoutes.js')
+const teacherRouter = require('./router/teacherRoutes.js')
 const path = require("path");
 const fs = require('fs');
 
@@ -26,7 +27,7 @@ app.use(
             }
             return callback(new Error("Origin not allowed by CORS"));
         },
-        methods: ["GET", "POST", "PUT", "DELETE"],
+        methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
         credentials: true
     })
 );
@@ -44,6 +45,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use(("/api/v1/auth"), authRouter);
 app.use(("/api/v1/admin"), adminRouter);
 app.use(("/api/v1/student"), studentRouter);
+app.use(("/api/v1/teacher"), teacherRouter);
 
 // use in last
 app.use(errorMiddleware);

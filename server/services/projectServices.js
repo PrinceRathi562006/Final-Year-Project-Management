@@ -1,4 +1,5 @@
 const { ErrorHandler } = require("../middlewares/error.js");
+const mongoose = require("mongoose");
 
 const Project = require("../models/project.js");
 
@@ -13,10 +14,11 @@ const createProject = async(projectData) => {
 };
 
 const getProjectById = async (id) => {
+    if (!mongoose.isValidObjectId(id)) throw new ErrorHandler("Invalid project ID", 400);
     const project = await Project.findById(id).populate("student", "name email").populate("supervisor", "name email");
 
     if(!project){
-        throw new ErrorHandler("Project not found", 400);
+        throw new ErrorHandler("Project not found", 404);
     }
     return project;
 }
@@ -42,4 +44,9 @@ const addFilesToProject = async (projectId, files) => {
     return project;
 }
 
-module.exports = {getProjectByStudent, createProject, getProjectById, addFilesToProject};
+const getAllProjects = async () => Project.find()
+    .populate("student", "name email department")
+    .populate("supervisor", "name email")
+    .sort({ createdAt: -1 });
+
+module.exports = {getProjectByStudent, createProject, getProjectById, addFilesToProject, getAllProjects};

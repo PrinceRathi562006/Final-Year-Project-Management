@@ -1,8 +1,19 @@
 const asyncHandler = require("../middlewares/asyncHandler");
 const { ErrorHandler } = require("../middlewares/error");
 const userServices = require("../services/userServices");
+const projectServices = require("../services/projectServices");
 const mongoose = require("mongoose");
+const Project = require("../models/project");
+const Deadline = require("../models/deadline");
+const Notification = require("../models/notification");
 
+const publicUser = (user) => {
+  const result = user.toObject ? user.toObject() : { ...user };
+  delete result.password;
+  delete result.resetPasswordToken;
+  delete result.resetPasswordExpires;
+  return result;
+};
 const createStudent = asyncHandler(async (req, res, next) => {
   const { name, email, password, department } = req.body;
 
@@ -17,10 +28,11 @@ const createStudent = asyncHandler(async (req, res, next) => {
     department,
     role: "Student",
   });
+  const safeUser = publicUser(user);
   res.status(201).json({
     success: true,
     message: "Student created successfully",
-    data: { user },
+    data: { user: safeUser },
   })
 });
 
@@ -41,6 +53,7 @@ const updateStudent = asyncHandler(async (req, res, next) => {
         updatedData[field] = req.body[field];
       }
     }
+    if (!Object.keys(updatedData).length) return next(new ErrorHandler("Provide at least one field to update", 400));
 
     const user = await userServices.updateUser(id, updatedData);
     res.status(200).json({
@@ -81,8 +94,8 @@ const createTeacher = asyncHandler(async (req, res, next) => {
     !email ||
     !password ||
     !department ||
-    !maxStudents ||
-    Number(maxStudents) < 1 ||
+    maxStudents === undefined || maxStudents === "" ||
+    !Number.isInteger(Number(maxStudents)) || Number(maxStudents) < 1 ||
     normalizedExperties.length === 0
   ) {
     return next(new ErrorHandler("Please provide all required fields", 400));
@@ -97,10 +110,11 @@ const createTeacher = asyncHandler(async (req, res, next) => {
     experties: normalizedExperties,
     role: "Teacher",
   });
+  const safeUser = publicUser(user);
   res.status(201).json({
     success: true,
     message: "Teacher created successfully",
-    data: { user },
+    data: { user: safeUser },
   });
 });
 
@@ -121,6 +135,21 @@ const updateTeacher = asyncHandler(async (req, res, next) => {
         updatedData[field] = req.body[field];
       }
     }
+    if (updatedData.experties !== undefined) {
+      updatedData.experties = Array.isArray(updatedData.experties)
+        ? updatedData.experties.map((item) => String(item).trim()).filter(Boolean)
+        : String(updatedData.experties).split(",").map((item) => item.trim()).filter(Boolean);
+      if (!updatedData.experties.length) return next(new ErrorHandler("Provide at least one area of expertise", 400));
+    }
+    if (updatedData.maxStudents !== undefined && (!Number.isInteger(Number(updatedData.maxStudents)) || Number(updatedData.maxStudents) < 1)) {
+      return next(new ErrorHandler("Maximum students must be a positive whole number", 400));
+    }
+    if (updatedData.maxStudents !== undefined) {
+      const assignedCount = await User.countDocuments({ role: "Student", supervisor: existingUser._id });
+      if (Number(updatedData.maxStudents) < assignedCount) return next(new ErrorHandler(`Maximum students cannot be lower than the ${assignedCount} currently assigned`, 400));
+      updatedData.maxStudents = Number(updatedData.maxStudents);
+    }
+    if (!Object.keys(updatedData).length) return next(new ErrorHandler("Provide at least one field to update", 400));
 
     const user = await userServices.updateUser(id, updatedData);
     res.status(200).json({
@@ -175,7 +204,86 @@ const assignSupervisor = asyncHandler(async (req, res, next) => {
     data: result,
   });
 });
-const getAllProject = asyncHandler(async (req, res, next) => {});
-const getDashboardStats = asyncHandler(async (req, res, next) => {});
+const getAllProject = asyncHandler(async (req, res) => {
+  const projects = await projectServices.getAllProjects();
+  res.status(200).json({ success: true, data: { projects }, message: "Projects fetched successfully" });
+});
 
-module.exports = { createStudent, updateStudent, deleteStudent, createTeacher, updateTeacher, deleteTeacher, getAllUsers, assignSupervisor, getAllProject, getDashboardStats };
+const updateProjectStatus = asyncHandler(async (req, res, next) => {
+  const { id } = req.params;
+  const { status } = req.body;
+  if (!mongoose.isValidObjectId(id)) return next(new ErrorHandler("Please provide a valid project ID", 400));
+  if (!["approved", "rejected", "completed"].includes(status)) return next(new ErrorHandler("Status must be approved, rejected, or completed", 400));
+  const project = await Project.findByIdAndUpdate(id, { $set: { status } }, { new: true, runValidators: true }).populate("student", "name email");
+  if (!project) return next(new ErrorHandler("Project not found", 404));
+  if (project.student?._id) await Notification.create({ user: project.student._id, message: `Your project proposal '${project.title}' was ${status}.`, type: status === "rejected" ? "rejection" : "approval", link: "/student", priority: "medium" });
+  res.status(200).json({ success: true, data: { project }, message: `Project ${status} successfully` });
+});
+
+const getDashboardStats = asyncHandler(async (req, res) => {
+  const [students, teachers, projects, pendingProjects, assignedStudents, upcomingDeadlines] = await Promise.all([
+    User.countDocuments({ role: "Student" }), User.countDocuments({ role: "Teacher" }), Project.countDocuments(),
+    Project.countDocuments({ status: "pending" }), User.countDocuments({ role: "Student", supervisor: { $ne: null } }),
+    Deadline.countDocuments({ dueDate: { $gte: new Date() } }),
+  ]);
+  res.status(200).json({ success: true, data: { stats: { students, teachers, projects, pendingProjects, assignedStudents, unassignedStudents: Math.max(0, students - assignedStudents), upcomingDeadlines } } });
+});
+
+const getDeadlines = asyncHandler(async (req, res) => {
+  const deadlines = await Deadline.find().populate("project", "title").populate("createdBy", "name").sort({ dueDate: 1 });
+  res.status(200).json({ success: true, data: { deadlines } });
+});
+
+const createDeadline = asyncHandler(async (req, res, next) => {
+  const { name, dueDate, projectId } = req.body;
+  const cleanName = typeof name === "string" ? name.trim() : "";
+  const parsedDate = new Date(dueDate);
+  if (!cleanName || cleanName.length > 100 || !dueDate || Number.isNaN(parsedDate.getTime())) return next(new ErrorHandler("Provide a title (up to 100 characters) and a valid due date", 400));
+  let project = null;
+  if (projectId) {
+    if (!mongoose.isValidObjectId(projectId)) return next(new ErrorHandler("Invalid project ID", 400));
+    project = await Project.findById(projectId);
+    if (!project) return next(new ErrorHandler("Project not found", 404));
+  }
+  const deadline = await Deadline.create({ name: cleanName, dueDate: parsedDate, project: project?._id || null, createdBy: req.user._id });
+  res.status(201).json({ success: true, data: { deadline }, message: "Deadline created successfully" });
+});
+
+const deleteDeadline = asyncHandler(async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return next(new ErrorHandler("Invalid deadline ID", 400));
+  const deadline = await Deadline.findByIdAndDelete(req.params.id);
+  if (!deadline) return next(new ErrorHandler("Deadline not found", 404));
+  res.status(200).json({ success: true, message: "Deadline deleted successfully" });
+});
+
+const updateDeadline = asyncHandler(async (req, res, next) => {
+  const { id } = req.params;
+  const { name, dueDate, projectId } = req.body;
+  if (!mongoose.isValidObjectId(id)) return next(new ErrorHandler("Invalid deadline ID", 400));
+  const updates = {};
+  if (name !== undefined) {
+    const cleanName = typeof name === "string" ? name.trim() : "";
+    if (!cleanName || cleanName.length > 100) return next(new ErrorHandler("Deadline title must contain 1 to 100 characters", 400));
+    updates.name = cleanName;
+  }
+  if (dueDate !== undefined) {
+    const parsedDate = new Date(dueDate);
+    if (Number.isNaN(parsedDate.getTime())) return next(new ErrorHandler("Provide a valid due date", 400));
+    updates.dueDate = parsedDate;
+  }
+  if (projectId !== undefined) {
+    if (projectId === null || projectId === "") updates.project = null;
+    else {
+      if (!mongoose.isValidObjectId(projectId)) return next(new ErrorHandler("Invalid project ID", 400));
+      const project = await Project.findById(projectId);
+      if (!project) return next(new ErrorHandler("Project not found", 404));
+      updates.project = project._id;
+    }
+  }
+  if (!Object.keys(updates).length) return next(new ErrorHandler("Provide at least one field to update", 400));
+  const deadline = await Deadline.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true }).populate("project", "title");
+  if (!deadline) return next(new ErrorHandler("Deadline not found", 404));
+  res.status(200).json({ success: true, data: { deadline }, message: "Deadline updated successfully" });
+});
+
+module.exports = { createStudent, updateStudent, deleteStudent, createTeacher, updateTeacher, deleteTeacher, getAllUsers, assignSupervisor, getAllProject, updateProjectStatus, getDashboardStats, getDeadlines, createDeadline, updateDeadline, deleteDeadline };

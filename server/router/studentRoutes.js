@@ -9,6 +9,7 @@ const {
   getAvailableSupervisors,
   getSupervisor,
   requestSupervisor,
+  getSupervisorRequest,
   getFeedback,
   getDashboardStats,
   getStudentNotifications,
@@ -33,6 +34,13 @@ router.post(
   isAuthenticated,
   isAuthorized("Student"),
   submitProposal,
+);
+
+router.get(
+  "/supervisor-request",
+  isAuthenticated,
+  isAuthorized("Student"),
+  getSupervisorRequest,
 );
 
 router.post(

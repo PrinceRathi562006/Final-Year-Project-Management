@@ -134,6 +134,18 @@ export const requestSupervisor = createAsyncThunk(
   },
 );
 
+export const fetchSupervisorRequest = createAsyncThunk(
+  "student/fetchSupervisorRequest",
+  async (_, thunkAPI) => {
+    try {
+      const response = await axiosInstance.get("/student/supervisor-request");
+      return response.data.data?.request ?? null;
+    } catch (error) {
+      return thunkAPI.rejectWithValue(getErrorMessage(error, "Could not load your supervisor request."));
+    }
+  },
+);
+
 export const uploadFiles = uploadProjectFiles;
 
 const initialState = {
@@ -149,6 +161,7 @@ const initialState = {
   feedbackError: null,
   supervisor: null,
   supervisorRequest: null,
+  isLoadingSupervisorRequest: false,
   deadlines: [],
   status: null,
   isLoadingProject: false,
@@ -285,6 +298,16 @@ const studentSlice = createSlice({
       .addCase(requestSupervisor.rejected, (state, action) => {
         state.isRequestingSupervisor = false;
         state.supervisorRequestError = action.payload || "Could not send your supervisor request.";
+      })
+      .addCase(fetchSupervisorRequest.pending, (state) => {
+        state.isLoadingSupervisorRequest = true;
+      })
+      .addCase(fetchSupervisorRequest.fulfilled, (state, action) => {
+        state.isLoadingSupervisorRequest = false;
+        if (action.payload || !state.supervisorRequest) state.supervisorRequest = action.payload;
+      })
+      .addCase(fetchSupervisorRequest.rejected, (state) => {
+        state.isLoadingSupervisorRequest = false;
       });
   },
 });

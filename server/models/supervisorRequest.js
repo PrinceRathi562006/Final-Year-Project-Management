@@ -16,7 +16,7 @@ const supervisorRequestSchema = new mongoose.Schema(
       type: String,
       required: [true, "Message is required"],
       trim: true,
-      maxlength: [250, "message cannot be more thatn 25- character"],
+      maxlength: [250, "Message cannot exceed 250 characters"],
     },
     status: {
       type: String,
@@ -34,6 +34,10 @@ const supervisorRequestSchema = new mongoose.Schema(
 supervisorRequestSchema.index({ student: 1 });
 supervisorRequestSchema.index({ supervisor: 1 });
 supervisorRequestSchema.index({ status: 1 });
+supervisorRequestSchema.index(
+  { student: 1 },
+  { unique: true, partialFilterExpression: { status: "pending" } },
+);
 
 const SupervisorRequest =
   mongoose.models.SupervisorRequest ||

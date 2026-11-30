@@ -8,6 +8,8 @@ const Notification = require("../models/notification.js");
 const projectService = require("../services/projectServices.js");
 const requestService = require("../services/requestServices.js");
 const notificationService = require("../services/notificationServices.js");
+const mongoose = require("mongoose");
+const Deadline = require("../models/deadline.js");
 
 const resolveProjectFilePath = (storedPath, projectId) => {
   const uploadsRoot = path.resolve(__dirname, "../uploads");
@@ -57,8 +59,13 @@ const getStudentProject = asyncHandler(async (req, res, next) => {
 });
 
 const submitProposal = asyncHandler(async (req, res, next) => {
-  const { title, description } = req.body;
+  const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
+  const description = typeof req.body.description === "string" ? req.body.description.trim() : "";
   const studentId = req.user._id;
+
+  if (!title || title.length > 200 || !description || description.length > 2000) {
+    return next(new ErrorHandler("Provide a title (up to 200 characters) and description (up to 2000 characters)", 400));
+  }
 
   const existingProject = await projectService.getProjectByStudent(studentId);
 
@@ -119,6 +126,7 @@ const getProjectFile = asyncHandler(async (req, res, next) => {
   const { projectId, fileId } = req.params;
   const studentId = req.user._id;
   const project = await projectService.getProjectById(projectId);
+  if (!project) return next(new ErrorHandler("Project not found", 404));
   const projectStudentId = project.student?._id || project.student;
 
   if (projectStudentId.toString() !== studentId.toString()) {
@@ -155,6 +163,7 @@ const downloadFile = asyncHandler(async (req, res, next) => {
   const { projectId, fileId } = req.params;
   const studentId = req.user._id;
   const project = await projectService.getProjectById(projectId);
+  if (!project) return next(new ErrorHandler("Project not found", 404));
   const projectStudentId = project.student?._id || project.student;
 
   if (projectStudentId.toString() !== studentId.toString()) {
@@ -186,6 +195,7 @@ const deleteProjectFile = asyncHandler(async (req, res, next) => {
   const { projectId, fileId } = req.params;
   const studentId = req.user._id;
   const project = await projectService.getProjectById(projectId);
+  if (!project) return next(new ErrorHandler("Project not found", 404));
   const projectStudentId = project.student?._id || project.student;
 
   if (projectStudentId.toString() !== studentId.toString()) {
@@ -271,24 +281,24 @@ const requestSupervisor = asyncHandler(async (req, res, next) => {
     return next(new ErrorHandler("Student not found", 404));
   }
 
+  if (!teacherId || !mongoose.isValidObjectId(teacherId)) {
+    return next(new ErrorHandler("Please select a valid supervisor", 400));
+  }
+
   if (student.supervisor) {
     return next(
       new ErrorHandler("You already have a supervisor assigned", 400),
     );
   }
 
+  const existingProject = await projectService.getProjectByStudent(studentId);
+  if (!existingProject || existingProject.status === "rejected") {
+    return next(new ErrorHandler("Submit an active project proposal before requesting a supervisor", 400));
+  }
+
   const supervisor = await User.findById(teacherId);
   if (!supervisor || supervisor.role !== "Teacher") {
     return next(new ErrorHandler("Invalid supervisor selected.", 400));
-  }
-
-  if ((supervisor.assignedStudents || []).length >= supervisor.maxStudents) {
-    return next(
-      new ErrorHandler(
-        "Selected supervisor has reached maximum student capacity.",
-        400,
-      ),
-    );
   }
 
   const requestData = {
@@ -297,21 +307,34 @@ const requestSupervisor = asyncHandler(async (req, res, next) => {
     message,
   };
 
-  const request = await requestService.createRequest(requestData);
+  const cleanMessage = typeof message === "string" ? message.trim() : "";
+  if (!cleanMessage || cleanMessage.length > 250) {
+    return next(new ErrorHandler("Please provide a message between 1 and 250 characters", 400));
+  }
+  const request = await requestService.createRequest({ ...requestData, message: cleanMessage });
 
-  await notificationService.notifyUser(
-    teacherId,
-    `${student.name} has requested ${supervisor.name} as their supervisor.`,
-    "request",
-    "/teacher/requests",
-    "medium",
-  );
+  try {
+    await notificationService.notifyUser(
+      teacherId,
+      `${student.name} has requested ${supervisor.name} as their supervisor.`,
+      "request",
+      "/teacher/requests",
+      "medium",
+    );
+  } catch (error) {
+    console.error("Supervisor request notification failed:", error.message);
+  }
 
   return res.status(201).json({
     success: true,
     data: { request },
     message: "Supervisor request sent successfully",
   });
+});
+
+const getSupervisorRequest = asyncHandler(async (req, res) => {
+  const request = await requestService.getStudentPendingRequest(req.user._id);
+  res.status(200).json({ success: true, data: { request } });
 });
 
 const getDashboardStats = asyncHandler(async (req, res, next) => {
@@ -323,14 +346,23 @@ const getDashboardStats = asyncHandler(async (req, res, next) => {
     .lean();
 
   const now = new Date();
-  const upcomingDeadlines = await Project.find({
-    student: studentId,
-    deadline: { $gte: now },
-  })
-    .select("title description deadline")
-    .sort({ deadline: 1 })
-    .limit(3)
+  const deadlineFilter = { dueDate: { $gte: now }, $or: [{ project: null }] };
+  if (project?._id) deadlineFilter.$or.push({ project: project._id });
+  const scheduledDeadlines = await Deadline.find(deadlineFilter)
+    .select("name dueDate project")
+    .sort({ dueDate: 1 })
+    .limit(4)
     .lean();
+  const upcomingDeadlines = scheduledDeadlines.map((deadline) => ({
+    _id: deadline._id,
+    title: deadline.name,
+    deadline: deadline.dueDate,
+  }));
+  if (project?.deadline && new Date(project.deadline) >= now) {
+    upcomingDeadlines.push({ _id: `${project._id}-deadline`, title: project.title, deadline: project.deadline });
+  }
+  upcomingDeadlines.sort((a, b) => new Date(a.deadline) - new Date(b.deadline));
+  upcomingDeadlines.splice(3);
 
   const topNotifications = await Notification.find({ user: studentId })
     .populate("user", "name")
@@ -412,6 +444,7 @@ module.exports = {
   getAvailableSupervisors,
   getSupervisor,
   requestSupervisor,
+  getSupervisorRequest,
   getDashboardStats,
   getStudentNotifications,
   getFeedback,
