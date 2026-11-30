@@ -2,6 +2,7 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 // import { createDeadline } from "./deadlineSlice";
 import {toast} from "react-toastify";
 import {axiosInstance} from "../../lib/axios"
+import { getAllProjects } from "./projectSlice";
 
 export const createStudent = createAsyncThunk("createStudent", async (data, thunkAPI) => {
   try {
@@ -130,6 +131,9 @@ const adminSlice = createSlice({
     })
     .addCase(getAllUsers.fulfilled, (state, action) => {
       state.users = action.payload.users;
+    })
+    .addCase(getAllProjects.fulfilled, (state, action) => {
+      state.projects = action.payload;
     })
     .addCase(assignSupervisor.fulfilled, (state, action) => {
       const { student, teacher, previousTeacher } = action.payload;

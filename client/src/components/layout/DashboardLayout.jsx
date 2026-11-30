@@ -125,7 +125,7 @@ const DashboardLayout = ({ userRole }) => {
 
         {/* Main Content */}
         <main
-          className={isAdminLanding ? "admin-landing-main" : isAdminWorkspace || isStudentWorkspace ? "admin-workspace-main" : `min-w-0 flex-1 transition-all duration-300 ${sidebarOpen ? "lg:ml-64" : "lg:ml-20"}`}
+          className={isAdminLanding ? "admin-landing-main" : isAdminWorkspace || isStudentWorkspace || isTeacherWorkspace ? "admin-workspace-main" : `min-w-0 flex-1 transition-all duration-300 ${sidebarOpen ? "lg:ml-64" : "lg:ml-20"}`}
         >
           <div className={useAdminFrame ? (isAdminLanding ? "admin-landing-page" : "admin-workspace-page") : "min-w-0 w-full p-6"}>
             <Suspense fallback={<div className="route-loading route-loading--inline" role="status" aria-live="polite"><span className="route-loading__icon" aria-hidden="true" /><span>Opening this sectionâ€¦</span></div>}>

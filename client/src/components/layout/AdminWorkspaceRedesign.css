@@ -156,3 +156,24 @@ body:has(.student-workspace-shell) .Toastify__toast--info { border:1px solid #DC
 .admin-workspace-shell>.admin-workspace-header nav{min-width:0;justify-self:center}
 @media(max-width:1000px){.admin-workspace-shell>.admin-workspace-header{grid-template-columns:max-content max-content;justify-content:space-between}.admin-workspace-shell>.admin-workspace-header nav{min-width:0}}
 @media(max-width:420px){.admin-workspace-header .admin-workspace-brand{gap:7px}.admin-workspace-header .admin-workspace-brand__mark{width:30px;height:30px}.admin-workspace-header .admin-workspace-brand__copy{font-size:8px;letter-spacing:.045em}.admin-workspace-header .admin-workspace-brand__copy small{font-size:7px;letter-spacing:.1em}}
+
+/* Keep every workspace header compact and predictable on phones. */
+@media(max-width:760px){
+  .admin-workspace-shell>.admin-workspace-header{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:38px auto;align-content:start;align-items:center;gap:5px 8px;height:auto;min-height:0;padding:9px max(12px,env(safe-area-inset-right)) 7px max(12px,env(safe-area-inset-left));overflow:visible}
+  .admin-workspace-shell>.admin-workspace-header .admin-workspace-brand{grid-column:1;grid-row:1;justify-self:start;min-width:0;max-width:100%;gap:8px}
+  .admin-workspace-shell>.admin-workspace-header .admin-workspace-account{grid-column:2;grid-row:1;justify-self:end;margin:0;gap:7px}
+  .admin-workspace-shell>.admin-workspace-header .admin-workspace-account>span:not(.admin-workspace-avatar){max-width:78px}
+  .admin-workspace-shell>.admin-workspace-header nav{grid-column:1/-1;grid-row:2;order:initial;display:flex;width:100%;min-width:0;min-height:31px;justify-self:stretch;align-items:center;gap:2px;overflow-x:auto;overflow-y:hidden;padding:1px 0 2px;scrollbar-width:none;overscroll-behavior-x:contain}
+  .admin-workspace-shell>.admin-workspace-header nav::-webkit-scrollbar{display:none}
+  .admin-workspace-shell>.admin-workspace-header nav a{flex:none;white-space:nowrap}
+  .admin-workspace-shell .admin-workspace-main{padding-top:96px}
+  .admin-workspace-shell .admin-workspace-page>.app-page-transition{min-height:calc(100vh - 96px)}
+  .admin-workspace-shell .admin-workspace-page .mt-page{min-height:calc(100vh - 96px)}
+}
+@media(max-width:380px){
+  .admin-workspace-shell>.admin-workspace-header{column-gap:5px;padding-right:max(9px,env(safe-area-inset-right));padding-left:max(9px,env(safe-area-inset-left))}
+  .admin-workspace-shell>.admin-workspace-header .admin-workspace-brand{gap:6px}
+  .admin-workspace-shell>.admin-workspace-header .admin-workspace-account{gap:5px}
+  .admin-workspace-shell>.admin-workspace-header .admin-workspace-account>span:not(.admin-workspace-avatar){max-width:62px}
+  .admin-workspace-shell>.admin-workspace-header nav a{padding-right:8px;padding-left:8px;font-size:9px}
+}

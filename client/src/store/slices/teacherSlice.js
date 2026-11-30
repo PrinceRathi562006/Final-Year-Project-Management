@@ -17,6 +17,13 @@ export const fetchAssignedStudents = createAsyncThunk("teacher/fetchAssignedStud
   } catch (error) { return thunkAPI.rejectWithValue(errorMessage(error, "Could not load your assigned students.")); }
 });
 
+export const fetchTeacherFiles = createAsyncThunk("teacher/fetchFiles", async (_, thunkAPI) => {
+  try {
+    const response = await axiosInstance.get("/teacher/files");
+    return response.data.data?.files || [];
+  } catch (error) { return thunkAPI.rejectWithValue(errorMessage(error, "Could not load project files.")); }
+});
+
 export const fetchTeacherRequests = createAsyncThunk("teacher/fetchRequests", async (_, thunkAPI) => {
   try {
     const response = await axiosInstance.get("/teacher/requests");
@@ -40,12 +47,15 @@ export const respondToTeacherRequest = createAsyncThunk("teacher/respondToReques
 
 const teacherSlice = createSlice({
   name: "teacher",
-  initialState: { assignedStudents: [], files: [], pendingRequests: [], requestHistory: [], historyLoading: false, historyError: null, dashboardStats: {}, dashboardStudents: [], dashboardProjects: [], upcomingDeadlines: [], dashboardLoading: false, dashboardError: null, rosterStudents: [], rosterLoading: false, rosterError: null, loading: false, error: null, requestsLoading: false, requestsError: null, requestActionId: null },
+  initialState: { assignedStudents: [], files: [], filesLoading: false, filesError: null, pendingRequests: [], requestHistory: [], historyLoading: false, historyError: null, dashboardStats: {}, dashboardStudents: [], dashboardProjects: [], upcomingDeadlines: [], dashboardLoading: false, dashboardError: null, rosterStudents: [], rosterLoading: false, rosterError: null, loading: false, error: null, requestsLoading: false, requestsError: null, requestActionId: null },
   reducers: {},
   extraReducers: (builder) => builder
     .addCase(fetchAssignedStudents.pending, (state) => { state.rosterLoading = true; state.rosterError = null; })
     .addCase(fetchAssignedStudents.fulfilled, (state, action) => { state.rosterLoading = false; state.rosterStudents = action.payload; })
     .addCase(fetchAssignedStudents.rejected, (state, action) => { state.rosterLoading = false; state.rosterError = action.payload || "Could not load your assigned students."; })
+    .addCase(fetchTeacherFiles.pending, (state) => { state.filesLoading = true; state.filesError = null; })
+    .addCase(fetchTeacherFiles.fulfilled, (state, action) => { state.filesLoading = false; state.files = action.payload; })
+    .addCase(fetchTeacherFiles.rejected, (state, action) => { state.filesLoading = false; state.filesError = action.payload || "Could not load project files."; })
     .addCase(fetchTeacherDashboard.pending, (state) => { state.dashboardLoading = true; state.dashboardError = null; })
     .addCase(fetchTeacherDashboard.fulfilled, (state, action) => { state.dashboardLoading = false; state.dashboardStats = action.payload.stats || {}; state.dashboardStudents = action.payload.students || []; state.dashboardProjects = action.payload.projects || []; state.upcomingDeadlines = action.payload.upcomingDeadlines || []; })
     .addCase(fetchTeacherDashboard.rejected, (state, action) => { state.dashboardLoading = false; state.dashboardError = action.payload || "Could not load your faculty dashboard."; })

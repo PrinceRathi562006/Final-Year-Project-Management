@@ -216,7 +216,14 @@ const updateProjectStatus = asyncHandler(async (req, res, next) => {
   if (!["approved", "rejected", "completed"].includes(status)) return next(new ErrorHandler("Status must be approved, rejected, or completed", 400));
   const project = await Project.findByIdAndUpdate(id, { $set: { status } }, { new: true, runValidators: true }).populate("student", "name email");
   if (!project) return next(new ErrorHandler("Project not found", 404));
-  if (project.student?._id) await Notification.create({ user: project.student._id, message: `Your project proposal '${project.title}' was ${status}.`, type: status === "rejected" ? "rejection" : "approval", link: "/student", priority: "medium" });
+  if (project.student?._id) {
+    try {
+      await Notification.create({ user: project.student._id, message: `Your project proposal '${project.title}' was ${status}.`, type: status === "rejected" ? "rejection" : "approval", link: "/student", priority: "medium" });
+    } catch (notificationError) {
+      // Status changes must succeed even when the optional notification cannot be stored.
+      console.error("Project status notification failed:", notificationError.message);
+    }
+  }
   res.status(200).json({ success: true, data: { project }, message: `Project ${status} successfully` });
 });
 
@@ -230,7 +237,7 @@ const getDashboardStats = asyncHandler(async (req, res) => {
 });
 
 const getDeadlines = asyncHandler(async (req, res) => {
-  const deadlines = await Deadline.find().populate("project", "title").populate("createdBy", "name").sort({ dueDate: 1 });
+  const deadlines = await Deadline.find().populate("project", "title").populate("createdBy", "name").sort({ dueDate: 1, createdAt: -1 });
   res.status(200).json({ success: true, data: { deadlines } });
 });
 

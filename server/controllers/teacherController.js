@@ -127,25 +127,58 @@ const getAssignedFiles = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: { files, total: files.length } });
 });
 
-const downloadAssignedFile = asyncHandler(async (req, res, next) => {
+const getAssignedFileResource = async (req) => {
   const { projectId, fileId } = req.params;
   if (!mongoose.isValidObjectId(projectId) || !mongoose.isValidObjectId(fileId)) {
-    return next(new ErrorHandler("Invalid project or file ID", 400));
+    throw new ErrorHandler("Invalid project or file ID", 400);
   }
   const project = await Project.findById(projectId).select("student files").lean();
-  if (!project) return next(new ErrorHandler("Project not found", 404));
+  if (!project) throw new ErrorHandler("Project not found", 404);
   const assignedStudent = await User.exists({ _id: project.student, role: "Student", supervisor: req.user._id });
-  if (!assignedStudent) return next(new ErrorHandler("You can only access files from your assigned students", 403));
+  if (!assignedStudent) throw new ErrorHandler("You can only access files from your assigned students", 403);
   const file = (project.files || []).find((item) => String(item._id) === fileId);
-  if (!file) return next(new ErrorHandler("Project file not found", 404));
+  if (!file) throw new ErrorHandler("Project file not found", 404);
   const filePath = resolveTeacherFilePath(file.fileUrl, projectId);
-  if (!filePath) return next(new ErrorHandler("Invalid project file location", 400));
+  if (!filePath) throw new ErrorHandler("Invalid project file location", 400);
   try {
     await fs.promises.access(filePath, fs.constants.R_OK);
   } catch {
-    return next(new ErrorHandler("The stored project file is unavailable", 404));
+    throw new ErrorHandler("The stored project file is unavailable", 404);
   }
-  return res.download(filePath, path.basename(file.originalName || filePath), (error) => {
+  return { file, filePath };
+};
+
+const safeDownloadName = (file) => path.basename(String(file.originalName || "project-file").replace(/\\/g, "/"))
+  .replace(/["\r\n]/g, "_");
+
+const downloadAssignedFile = asyncHandler(async (req, res) => {
+  const { file, filePath } = await getAssignedFileResource(req);
+  const downloadName = safeDownloadName(file);
+  return res.download(filePath, downloadName);
+});
+
+const viewAssignedFile = asyncHandler(async (req, res, next) => {
+  const { file, filePath } = await getAssignedFileResource(req);
+  const extension = path.extname(file.originalName || "").toLowerCase();
+  const previewTypes = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".txt": "text/plain; charset=utf-8",
+    ".csv": "text/csv; charset=utf-8",
+  };
+  const contentType = previewTypes[extension];
+  if (!contentType) return next(new ErrorHandler("Inline preview is not available for this format. Download the file to open it.", 415));
+  const downloadName = safeDownloadName(file);
+  res.type(contentType);
+  res.set("Content-Disposition", `inline; filename="${downloadName}"`);
+  res.set("X-Content-Type-Options", "nosniff");
+  res.set("Cache-Control", "private, no-store");
+  return res.sendFile(filePath, (error) => {
     if (error && !res.headersSent) next(error);
   });
 });
@@ -186,4 +219,4 @@ const respondToRequest = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: { request }, message: `Request ${action}ed successfully` });
 });
 
-module.exports = { getDashboard, getAssignedStudents, getAssignedFiles, downloadAssignedFile, getPendingRequests, getRequestHistory, respondToRequest };
+module.exports = { getDashboard, getAssignedStudents, getAssignedFiles, downloadAssignedFile, viewAssignedFile, getPendingRequests, getRequestHistory, respondToRequest };
