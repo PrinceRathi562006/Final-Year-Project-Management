@@ -227,6 +227,27 @@ const updateProjectStatus = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: { project }, message: `Project ${status} successfully` });
 });
 
+const updateProjectDeadline = asyncHandler(async (req, res, next) => {
+  const { id } = req.params;
+  const { deadline } = req.body;
+  if (!mongoose.isValidObjectId(id)) return next(new ErrorHandler("Please provide a valid project ID", 400));
+  const project = await Project.findById(id);
+  if (!project) return next(new ErrorHandler("Project not found", 404));
+  if (!["pending", "approved"].includes(project.status)) {
+    return next(new ErrorHandler("Deadlines can only be set for pending or approved projects", 400));
+  }
+  if (deadline === null || deadline === "") project.deadline = undefined;
+  else {
+    const parsedDate = new Date(deadline);
+    if (Number.isNaN(parsedDate.getTime())) return next(new ErrorHandler("Please provide a valid project deadline", 400));
+    project.deadline = parsedDate;
+  }
+  await project.save();
+  await project.populate("student", "name email department");
+  await project.populate("supervisor", "name email");
+  res.status(200).json({ success: true, data: { project }, message: "Project deadline updated successfully" });
+});
+
 const getDashboardStats = asyncHandler(async (req, res) => {
   const [students, teachers, projects, pendingProjects, assignedStudents, upcomingDeadlines] = await Promise.all([
     User.countDocuments({ role: "Student" }), User.countDocuments({ role: "Teacher" }), Project.countDocuments(),
@@ -293,4 +314,4 @@ const updateDeadline = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: { deadline }, message: "Deadline updated successfully" });
 });
 
-module.exports = { createStudent, updateStudent, deleteStudent, createTeacher, updateTeacher, deleteTeacher, getAllUsers, assignSupervisor, getAllProject, updateProjectStatus, getDashboardStats, getDeadlines, createDeadline, updateDeadline, deleteDeadline };
+module.exports = { createStudent, updateStudent, deleteStudent, createTeacher, updateTeacher, deleteTeacher, getAllUsers, assignSupervisor, getAllProject, updateProjectStatus, updateProjectDeadline, getDashboardStats, getDeadlines, createDeadline, updateDeadline, deleteDeadline };

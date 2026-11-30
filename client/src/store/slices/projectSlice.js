@@ -25,6 +25,19 @@ export const updateProjectStatus = createAsyncThunk("project/updateProjectStatus
   }
 });
 
+export const updateProjectDeadline = createAsyncThunk("project/updateProjectDeadline", async ({ id, deadline, role = "Admin" }, thunkAPI) => {
+  try {
+    const endpoint = role === "Teacher" ? `/teacher/projects/${id}/deadline` : `/admin/projects/${id}/deadline`;
+    const response = await axiosInstance.patch(endpoint, { deadline });
+    toast.success(response.data.message || "Project deadline updated");
+    return response.data.data.project;
+  } catch (error) {
+    const message = getError(error, "Could not update project deadline");
+    toast.error(message);
+    return thunkAPI.rejectWithValue(message);
+  }
+});
+
 const projectSlice = createSlice({
   name: "project",
   initialState: { projects: [], selected: null, loading: false, updatingId: null, error: null },
@@ -44,6 +57,14 @@ const projectSlice = createSlice({
         if (state.selected?._id === action.payload._id) state.selected = action.payload;
       })
       .addCase(updateProjectStatus.rejected, (state, action) => { state.updatingId = null; state.error = action.payload || action.error.message; });
+    builder
+      .addCase(updateProjectDeadline.pending, (state, action) => { state.updatingId = action.meta.arg.id; state.error = null; })
+      .addCase(updateProjectDeadline.fulfilled, (state, action) => {
+        state.updatingId = null;
+        state.projects = state.projects.map((project) => project._id === action.payload._id ? action.payload : project);
+        if (state.selected?._id === action.payload._id) state.selected = action.payload;
+      })
+      .addCase(updateProjectDeadline.rejected, (state, action) => { state.updatingId = null; state.error = action.payload || action.error.message; });
   },
 });
 

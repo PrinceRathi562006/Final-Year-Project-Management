@@ -10,6 +10,7 @@ const {
   assignSupervisor,
   getAllProject,
   updateProjectStatus,
+  updateProjectDeadline,
   getDashboardStats,
   getDeadlines,
   createDeadline,
@@ -41,6 +42,7 @@ router.put(
 router.get("/dashboard-stats", isAuthenticated, isAuthorized("Admin"), getDashboardStats);
 router.get("/projects", isAuthenticated, isAuthorized("Admin"), getAllProject);
 router.patch("/projects/:id/status", isAuthenticated, isAuthorized("Admin"), updateProjectStatus);
+router.patch("/projects/:id/deadline", isAuthenticated, isAuthorized("Admin"), updateProjectDeadline);
 router.get("/deadlines", isAuthenticated, isAuthorized("Admin"), getDeadlines);
 router.post("/deadlines", isAuthenticated, isAuthorized("Admin"), createDeadline);
 router.patch("/deadlines/:id", isAuthenticated, isAuthorized("Admin"), updateDeadline);

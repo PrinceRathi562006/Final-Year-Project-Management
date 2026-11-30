@@ -1,5 +1,6 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import { axiosInstance } from "../../lib/axios";
+import { updateProjectDeadline } from "./projectSlice";
 
 const errorMessage = (error, fallback) => error.response?.data?.message || error.message || fallback;
 
@@ -67,7 +68,14 @@ const teacherSlice = createSlice({
     .addCase(fetchTeacherRequestHistory.rejected, (state, action) => { state.historyLoading = false; state.historyError = action.payload || "Could not load request history."; })
     .addCase(respondToTeacherRequest.pending, (state, action) => { state.requestActionId = action.meta.arg.requestId; })
     .addCase(respondToTeacherRequest.fulfilled, (state, action) => { state.requestActionId = null; state.pendingRequests = state.pendingRequests.filter((request) => request._id !== action.payload.requestId && request.student?._id !== action.payload.request?.student?._id); })
-    .addCase(respondToTeacherRequest.rejected, (state, action) => { state.requestActionId = null; state.requestsError = action.payload || "Could not update this request."; }),
+    .addCase(respondToTeacherRequest.rejected, (state, action) => { state.requestActionId = null; state.requestsError = action.payload || "Could not update this request."; })
+    .addCase(updateProjectDeadline.fulfilled, (state, action) => {
+      state.rosterStudents = state.rosterStudents.map((student) => student.project?._id === action.payload._id
+        ? { ...student, project: { ...student.project, deadline: action.payload.deadline } }
+        : student);
+      state.dashboardProjects = state.dashboardProjects.map((project) => project._id === action.payload._id ? { ...project, deadline: action.payload.deadline } : project);
+      state.upcomingDeadlines = state.upcomingDeadlines.map((project) => project._id === action.payload._id ? { ...project, deadline: action.payload.deadline } : project).filter((project) => project.deadline && new Date(project.deadline) >= new Date());
+    }),
 });
 
 export default teacherSlice.reducer;

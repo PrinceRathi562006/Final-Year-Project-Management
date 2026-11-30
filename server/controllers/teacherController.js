@@ -106,6 +106,28 @@ const getAssignedStudents = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: { students: roster, total: roster.length } });
 });
 
+const updateAssignedProjectDeadline = asyncHandler(async (req, res, next) => {
+  const { projectId } = req.params;
+  const { deadline } = req.body;
+  if (!mongoose.isValidObjectId(projectId)) return next(new ErrorHandler("Please provide a valid project ID", 400));
+  const project = await Project.findById(projectId);
+  if (!project) return next(new ErrorHandler("Project not found", 404));
+  if (!["pending", "approved"].includes(project.status)) {
+    return next(new ErrorHandler("Deadlines can only be set for pending or approved projects", 400));
+  }
+  const assignedStudent = await User.exists({ _id: project.student, role: "Student", supervisor: req.user._id });
+  if (!assignedStudent) return next(new ErrorHandler("You can only update deadlines for your assigned students", 403));
+  if (deadline === null || deadline === "") project.deadline = undefined;
+  else {
+    const parsedDate = new Date(deadline);
+    if (Number.isNaN(parsedDate.getTime())) return next(new ErrorHandler("Please provide a valid project deadline", 400));
+    project.deadline = parsedDate;
+  }
+  await project.save();
+  await project.populate("student", "name email department");
+  res.status(200).json({ success: true, data: { project }, message: "Project deadline updated successfully" });
+});
+
 const getAssignedFiles = asyncHandler(async (req, res) => {
   const students = await User.find({ role: "Student", supervisor: req.user._id }).select("_id").lean();
   const studentIds = students.map((student) => student._id);
@@ -219,4 +241,4 @@ const respondToRequest = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: { request }, message: `Request ${action}ed successfully` });
 });
 
-module.exports = { getDashboard, getAssignedStudents, getAssignedFiles, downloadAssignedFile, viewAssignedFile, getPendingRequests, getRequestHistory, respondToRequest };
+module.exports = { getDashboard, getAssignedStudents, updateAssignedProjectDeadline, getAssignedFiles, downloadAssignedFile, viewAssignedFile, getPendingRequests, getRequestHistory, respondToRequest };
