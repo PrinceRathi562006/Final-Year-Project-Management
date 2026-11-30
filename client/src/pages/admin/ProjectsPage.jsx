@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useOutletContext } from "react-router-dom";
-import { AlertCircle, Check, ChevronDown, Download, ExternalLink, FolderKanban, LoaderCircle, Search, X } from "lucide-react";
-import { getAllProjects, updateProjectStatus } from "../../store/slices/projectSlice";
+import { AlertCircle, CalendarDays, Check, ChevronDown, ExternalLink, FolderKanban, LoaderCircle, Search, X } from "lucide-react";
+import { getAllProjects, updateProjectDeadline, updateProjectStatus } from "../../store/slices/projectSlice";
 import "./AdminRecords.css";
 
 const readable = (value = "") => String(value).replace(/[_-]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 const personName = (person) => typeof person === "object" ? person?.name || "Unknown" : person || "Unassigned";
 const dateLabel = (date) => date ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(date)) : "Date unavailable";
+const dateTimeInput = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
 
 const ProjectsPage = () => {
   const dispatch = useDispatch();
@@ -16,6 +21,7 @@ const ProjectsPage = () => {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState(null);
+  const [deadlineDraft, setDeadlineDraft] = useState("");
 
   useEffect(() => { dispatch(getAllProjects()); }, [dispatch]);
 
@@ -36,6 +42,21 @@ const ProjectsPage = () => {
     } catch { /* The thunk displays the server error and preserves the current project. */ }
   };
 
+  const saveDeadline = async (event, project) => {
+    event.preventDefault();
+    const value = new FormData(event.currentTarget).get("deadline");
+    if (!value) return;
+    try {
+      const updated = await dispatch(updateProjectDeadline({ id: project._id, deadline: new Date(value).toISOString() })).unwrap();
+      setSelected(updated);
+      setDeadlineDraft(dateTimeInput(updated.deadline));
+    } catch { /* The thunk shows the server error and leaves the current deadline intact. */ }
+  };
+  const toggleProject = (project) => {
+    if (selected?._id === project._id) { setSelected(null); setDeadlineDraft(""); }
+    else { setSelected(project); setDeadlineDraft(dateTimeInput(project.deadline)); }
+  };
+
   return (
     <main className="ar-page" data-theme={theme}>
       <div className="ar-shell">
@@ -52,11 +73,12 @@ const ProjectsPage = () => {
           <div className="ar-result-line"><span>{filtered.length} {filtered.length === 1 ? "project" : "projects"}</span><span>Student proposals and progress</span></div>
           {error && <div className="ar-alert" role="alert"><AlertCircle size={17} />{error}<button type="button" onClick={() => dispatch(getAllProjects())}>Try again</button></div>}
           {loading && !projects.length ? <div className="ar-state" role="status"><LoaderCircle className="ar-spin" size={22} /><strong>Loading project register</strong><span>Gathering submitted proposals…</span></div> : filtered.length ? <div className="ar-project-list">{filtered.map((project, index) => <article className={`ar-project ${selected?._id === project._id ? "is-selected" : ""}`} key={project._id}>
-            <button className="ar-project-main" type="button" onClick={() => setSelected((current) => current?._id === project._id ? null : project)} aria-expanded={selected?._id === project._id}>
+            <button className="ar-project-main" type="button" onClick={() => toggleProject(project)} aria-expanded={selected?._id === project._id}>
               <span className="ar-project-index">{String(index + 1).padStart(2, "0")}</span><span className="ar-project-copy"><strong>{project.title || "Untitled project"}</strong><small>{personName(project.student)}{project.student?.email ? ` · ${project.student.email}` : ""}</small><span className="ar-project-description">{project.description || "No description provided."}</span></span><span className={`ar-status ar-status--${project.status || "pending"}`}><i />{readable(project.status || "pending")}</span><ChevronDown className="ar-disclosure" size={17} />
             </button>
             {selected?._id === project._id && <div className="ar-project-detail"><div className="ar-project-facts"><span><small>Supervisor</small><strong>{personName(project.supervisor)}</strong></span><span><small>Submitted</small><strong>{dateLabel(project.createdAt)}</strong></span><span><small>Files</small><strong>{project.files?.length || 0}</strong></span></div><p>{project.description || "No project description was provided."}</p>
               {!!project.files?.length && <div className="ar-files"><h3>Project files</h3>{project.files.map((file, fileIndex) => <a key={`${file.fileUrl}-${fileIndex}`} href={file.fileUrl} target="_blank" rel="noreferrer"><span>{file.originalName || `Project file ${fileIndex + 1}`}</span><ExternalLink size={14} aria-label="Open file" /></a>)}</div>}
+              { ["pending", "approved"].includes(project.status) && <form className="ar-project-deadline" onSubmit={(event) => saveDeadline(event, project)}><label><CalendarDays size={15} /><span>Project deadline</span><input name="deadline" type="datetime-local" value={selected?._id === project._id ? deadlineDraft : dateTimeInput(project.deadline)} onChange={(event) => setDeadlineDraft(event.target.value)} required /></label><button className="ar-button ar-button--good" type="submit" disabled={updatingId === project._id}>{updatingId === project._id ? <LoaderCircle size={14} className="ar-spin" /> : <Check size={14} />}{project.deadline ? "Save deadline" : "Set deadline"}</button></form>}
               <div className="ar-actions"><span className="ar-action-note">Update proposal status</span>{project.status !== "approved" && <button className="ar-button ar-button--good" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "approved")}><Check size={15} /> Approve</button>}{project.status !== "rejected" && <button className="ar-button ar-button--danger" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "rejected")}><X size={15} /> Reject</button>}{project.status !== "completed" && project.status === "approved" && <button className="ar-button ar-button--quiet" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "completed")}><Check size={15} /> Mark complete</button>}{updatingId === project._id && <LoaderCircle size={17} className="ar-spin" aria-label="Saving status" />}</div>
             </div>}
           </article>)}</div> : <div className="ar-state"><FolderKanban size={25} /><strong>{projects.length ? "No matching projects" : "No projects submitted yet"}</strong><span>{projects.length ? "Change your search or status filter." : "Student proposals will appear here when submitted."}</span>{(query || status !== "all") && <button className="ar-button ar-button--quiet" type="button" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</button>}</div>}
