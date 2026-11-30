@@ -56,10 +56,16 @@ export default function StudentDashboard() {
     return bDate - aDate || feedback.indexOf(b) - feedback.indexOf(a);
   })[0];
   const needsProposal = !project || project.status === "rejected";
-  const steps = [
-    { label: "Share your idea", detail: project ? "Proposal submitted" : "Write a project proposal", done: Boolean(project), to: "/student/submit-proposal", icon: Lightbulb },
-    { label: "Meet your guide", detail: project?.supervisor?.name || "Explore faculty interests", done: Boolean(project?.supervisor), to: "/student/supervisor", icon: GraduationCap },
-    { label: "Build your project", detail: files.length ? `${files.length} ${files.length === 1 ? "file" : "files"} shared` : "Upload supporting files", done: files.length > 0, to: "/student/upload-files", icon: Upload },
+  const isCompleted = project?.status === "completed";
+  const proposalDone = Boolean(project && project.status !== "rejected");
+  const proposalActive = !project || project.status === "pending" || project.status === "rejected";
+  const supervisorDone = Boolean(project?.supervisor);
+  const midtermActive = project?.status === "approved" && !isCompleted;
+  const milestones = [
+    { label: "Proposal", detail: project?.status === "rejected" ? "Changes requested" : project ? "Submitted for review" : "Start with your proposal", done: proposalDone, current: proposalActive, to: "/student/submit-proposal", icon: Lightbulb },
+    { label: "Supervisor", detail: project?.supervisor?.name || (project ? "Supervisor assignment" : "After proposal review"), done: supervisorDone, current: proposalDone && !supervisorDone, to: "/student/supervisor", icon: GraduationCap },
+    { label: "Midterm", detail: midtermActive ? "Project in progress" : isCompleted ? "Checkpoint complete" : "After approval", done: isCompleted, current: midtermActive, to: "/student/feedback", icon: MessageSquareText },
+    { label: "Final", detail: isCompleted ? "Project completed" : "Final review and submission", done: isCompleted, current: isCompleted, to: "/student/upload-files", icon: Check },
   ];
 
   return (
@@ -98,6 +104,7 @@ export default function StudentDashboard() {
                 <div className="student-home__project-top"><span className="student-home__project-index">PROJECT / 01</span><span className={`student-home__status student-home__status--${status.tone}`}><StatusIcon size={13} />{status.label}</span></div>
                 <h3>{project.title}</h3>
                 <p className="student-home__project-description">{project.description || "No project description has been added."}</p>
+                {project.status === "rejected" && project.remarks && <div className="student-home__review-remarks"><RotateCcw size={15} /><span><small>REVIEW REMARKS</small><p>{project.remarks}</p></span></div>}
                 <div className="student-home__project-meta"><span><CalendarDays size={14} /> Due {formatDate(project.deadline)}</span><span><GraduationCap size={14} /> {project.supervisor?.name || "No guide assigned"}</span></div>
                 {latestFeedback && <div className="student-home__feedback"><MessageSquareText size={15} /><span><small>LATEST FEEDBACK</small><strong>{latestFeedback.title}</strong><p>{latestFeedback.message}</p></span></div>}
                 <Link className="student-home__text-link" to={project.status === "rejected" ? "/student/submit-proposal" : "/student/feedback"}>{project.status === "rejected" ? "Revise your proposal" : "View project feedback"}<ArrowUpRight size={14} /></Link>
@@ -108,10 +115,10 @@ export default function StudentDashboard() {
           </section>
 
           <aside className="student-home__steps-panel" aria-labelledby="student-steps-title">
-            <div className="student-home__panel-head"><div><span className="student-home__eyebrow">A FEW GOOD NEXT STEPS</span><h2 id="student-steps-title">Project path</h2></div><span className="student-home__path-count">{steps.filter((step) => step.done).length}/{steps.length}</span></div>
-            <div className="student-home__steps">{steps.map((step, index) => {
+            <div className="student-home__panel-head"><div><span className="student-home__eyebrow">PROJECT MILESTONES</span><h2 id="student-steps-title">Progress timeline</h2></div><span className="student-home__path-count">{milestones.filter((step) => step.done).length}/{milestones.length}</span></div>
+            <div className="student-home__steps">{milestones.map((step, index) => {
               const StepIcon = step.icon;
-              return <Link className={`student-home__step${step.done ? " is-done" : ""}`} to={step.to} key={step.label}><span className="student-home__step-number">{step.done ? <Check size={14} /> : `0${index + 1}`}</span><span className="student-home__step-icon"><StepIcon size={16} /></span><span className="student-home__step-copy"><strong>{step.label}</strong><small>{step.detail}</small></span><ArrowUpRight className="student-home__step-arrow" size={15} /></Link>;
+              return <Link className={`student-home__step${step.done ? " is-done" : ""}${step.current ? " is-current" : ""}`} to={step.to} key={step.label}><span className="student-home__step-number">{step.done ? <Check size={14} /> : `0${index + 1}`}</span><span className="student-home__step-icon"><StepIcon size={16} /></span><span className="student-home__step-copy"><strong>{step.label}</strong><small>{step.detail}</small></span><ArrowUpRight className="student-home__step-arrow" size={15} /></Link>;
             })}</div>
             <div className="student-home__step-note"><Clock3 size={14} /><span>Take the next step when you’re ready. Your workspace keeps everything together.</span></div>
           </aside>

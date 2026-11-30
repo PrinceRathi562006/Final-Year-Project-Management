@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { BookOpen, CalendarDays, Check, ChevronDown, ChevronUp, CircleHelp, FileText, GraduationCap, Mail, MessageSquareText, RefreshCw, Search, UsersRound } from "lucide-react";
-import { fetchAssignedStudents } from "../../store/slices/teacherSlice";
+import { addTeacherProjectFeedback, fetchAssignedStudents } from "../../store/slices/teacherSlice";
 import { updateProjectDeadline } from "../../store/slices/projectSlice";
 import "./AssignedStudents.css";
 
@@ -25,6 +25,8 @@ export default function AssignedStudents() {
   const [status, setStatus] = useState("all");
   const [expandedStudentId, setExpandedStudentId] = useState(null);
   const [savingDeadlineId, setSavingDeadlineId] = useState(null);
+  const [savingFeedbackId, setSavingFeedbackId] = useState(null);
+  const [feedbackError, setFeedbackError] = useState("");
 
   useEffect(() => { dispatch(fetchAssignedStudents()); }, [dispatch]);
 
@@ -53,6 +55,18 @@ export default function AssignedStudents() {
     catch { /* The shared thunk displays the server message. */ }
     finally { setSavingDeadlineId(null); }
   };
+  const saveFeedback = async (event, project) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    setFeedbackError("");
+    setSavingFeedbackId(project._id);
+    try {
+      await dispatch(addTeacherProjectFeedback({ projectId: project._id, title: formData.get("feedbackTitle"), message: formData.get("feedbackMessage"), type: formData.get("feedbackType") })).unwrap();
+      form.reset();
+    } catch (error) { setFeedbackError(typeof error === "string" ? error : "Feedback could not be shared. Please try again."); }
+    finally { setSavingFeedbackId(null); }
+  };
 
   return <main className="assigned-students">
     <div className="assigned-students__ambient" aria-hidden="true"><i /><i /><span /></div>
@@ -77,7 +91,7 @@ export default function AssignedStudents() {
                     <span className="assigned-student__index">{String(index + 1).padStart(2, "0")}</span><span className="assigned-student__avatar">{initials(student.name)}</span><span className="assigned-student__identity"><strong>{student.name}</strong><small>{student.department || "Department not listed"}</small></span><span className="assigned-student__project-title">{project?.title || "No project proposal"}</span><span className={`assigned-student__status${project ? ` assigned-student__status--${project.status}` : " assigned-student__status--none"}`}>{project ? statusLabels[project.status] || "Under review" : "No project"}</span><span className="assigned-student__toggle">{expanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}</span>
                   </button>
                   {expanded && <div className="assigned-student__details"><div className="assigned-student__contact"><span className="assigned-student__detail-icon"><Mail size={15} /></span><span><small>STUDENT EMAIL</small>{student.email ? <a href={`mailto:${student.email}`}>{student.email}</a> : <strong>Not provided</strong>}</span></div>
-                    {project ? <><div className="assigned-student__project"><div className="assigned-student__project-head"><span><BookOpen size={15} /> PROJECT REGISTER</span><span>UPDATED {formatDate(project.updatedAt || project.createdAt)}</span></div><h3>{project.title}</h3><p>{project.description || "No project description has been added."}</p><div className="assigned-student__project-meta"><span><CalendarDays size={14} /> Deadline: {formatDate(project.deadline)}</span><span><FileText size={14} /> {project.fileCount} {project.fileCount === 1 ? "file" : "files"}</span><span><MessageSquareText size={14} /> {project.feedbackCount} {project.feedbackCount === 1 ? "feedback note" : "feedback notes"}</span></div>{["pending", "approved"].includes(project.status) && <form className="assigned-student__deadline-form" onSubmit={(event) => saveDeadline(event, project)}><label><CalendarDays size={15} /><span>{project.deadline ? "Edit project deadline" : "Set project deadline"}</span><input name="deadline" type="datetime-local" defaultValue={dateTimeInput(project.deadline)} required /></label><button type="submit" disabled={savingDeadlineId === project._id}>{savingDeadlineId === project._id ? "Saving…" : project.deadline ? "Save change" : "Set deadline"}</button></form>}{project.latestFeedback && <div className="assigned-student__feedback"><MessageSquareText size={15} /><span><small>LATEST FEEDBACK · {formatDate(project.latestFeedback.createdAt)}</small><strong>{project.latestFeedback.title}</strong><p>{project.latestFeedback.message}</p></span></div>}</div></> : <div className="assigned-student__no-project"><BookOpen size={17} /><span>This student has not submitted a project proposal yet.</span></div>}
+                    {project ? <><div className="assigned-student__project"><div className="assigned-student__project-head"><span><BookOpen size={15} /> PROJECT REGISTER</span><span>UPDATED {formatDate(project.updatedAt || project.createdAt)}</span></div><h3>{project.title}</h3><p>{project.description || "No project description has been added."}</p><div className="assigned-student__project-meta"><span><CalendarDays size={14} /> Deadline: {formatDate(project.deadline)}</span><span><FileText size={14} /> {project.fileCount} {project.fileCount === 1 ? "file" : "files"}</span><span><MessageSquareText size={14} /> {project.feedbackCount} {project.feedbackCount === 1 ? "feedback note" : "feedback notes"}</span></div>{["pending", "approved"].includes(project.status) && <form className="assigned-student__deadline-form" onSubmit={(event) => saveDeadline(event, project)}><label><CalendarDays size={15} /><span>{project.deadline ? "Edit project deadline" : "Set project deadline"}</span><input name="deadline" type="datetime-local" defaultValue={dateTimeInput(project.deadline)} required /></label><button type="submit" disabled={savingDeadlineId === project._id}>{savingDeadlineId === project._id ? "Saving…" : project.deadline ? "Save change" : "Set deadline"}</button></form>}<form className="assigned-student__feedback-form" onSubmit={(event) => saveFeedback(event, project)}><header><MessageSquareText size={15} /><span>SHARE SUPERVISOR FEEDBACK</span></header><label><span>Feedback title</span><input name="feedbackTitle" maxLength={120} placeholder="A clear next step" required /></label><label><span>Feedback type</span><select name="feedbackType" defaultValue="general"><option value="general">Supervisor note</option><option value="positive">Encouragement</option><option value="negative">Revision requested</option></select></label><label><span>Message</span><textarea name="feedbackMessage" maxLength={1000} rows={3} placeholder="Share specific guidance with your student…" required /></label>{feedbackError && savingFeedbackId !== project._id && <p className="assigned-student__feedback-error" role="alert">{feedbackError}</p>}<button type="submit" disabled={savingFeedbackId === project._id}>{savingFeedbackId === project._id ? "Sharing…" : "Send feedback"}</button></form>{project.latestFeedback && <div className="assigned-student__feedback"><MessageSquareText size={15} /><span><small>LATEST FEEDBACK · {formatDate(project.latestFeedback.createdAt)}</small><strong>{project.latestFeedback.title}</strong><p>{project.latestFeedback.message}</p></span></div>}</div></> : <div className="assigned-student__no-project"><BookOpen size={17} /><span>This student has not submitted a project proposal yet.</span></div>}
                   </div>}
                 </article>;
               })}</div>}

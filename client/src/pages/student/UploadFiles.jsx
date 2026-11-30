@@ -37,8 +37,9 @@ const ACCEPTED_EXTENSIONS = new Set([
   ".jpg", ".jpeg", ".png", ".gif", ".txt", ".js", ".css", ".html", ".json",
 ]);
 const FILE_SECTIONS = [
+  { id: "proposal", title: "Proposal", description: "Upload a proposal draft (PDF, DOC)", extensions: [".pdf", ".doc", ".docx"], Icon: FileText },
   { id: "report", title: "Report", description: "Upload your project report (PDF, DOC)", extensions: [".pdf", ".doc", ".docx"], Icon: FileText },
-  { id: "presentation", title: "Presentation", description: "Upload your presentation (PPT, PPTX, PDF)", extensions: [".ppt", ".pptx", ".pdf"], Icon: Presentation },
+  { id: "ppt", title: "PPT", description: "Upload your presentation (PPT, PPTX, PDF)", extensions: [".ppt", ".pptx", ".pdf"], Icon: Presentation },
   { id: "code", title: "Code Files", description: "Upload your source code (ZIP, RAR, TAR)", extensions: [".zip", ".rar", ".tar", ".js", ".css", ".html", ".json"], Icon: FileCode2 },
 ];
 
@@ -104,7 +105,7 @@ export default function UploadFiles() {
     dispatch(fetchStudentProject());
   }, [dispatch]);
 
-  const addFiles = (incomingFiles) => {
+  const addFiles = (incomingFiles, category = "other") => {
     setLocalError("");
     dispatch(clearUploadError());
     const validFiles = [];
@@ -118,7 +119,7 @@ export default function UploadFiles() {
         validFiles.push(file);
       }
     }
-    const existingKeys = new Set(selectedFiles.map((file) => `${file.name}-${file.size}-${file.lastModified}`));
+    const existingKeys = new Set(selectedFiles.map(({ file }) => `${file.name}-${file.size}-${file.lastModified}`));
     const uniqueFiles = validFiles.filter((file) => {
       const key = `${file.name}-${file.size}-${file.lastModified}`;
       if (existingKeys.has(key)) return false;
@@ -129,7 +130,7 @@ export default function UploadFiles() {
     if (uniqueFiles.length > availableSlots) {
       errors.push(`You can upload up to ${MAX_FILES} files at a time.`);
     }
-    setSelectedFiles((current) => [...current, ...uniqueFiles.slice(0, availableSlots)]);
+    setSelectedFiles((current) => [...current, ...uniqueFiles.slice(0, availableSlots).map((file) => ({ file, category }))]);
     setLocalError(errors.join(" "));
   };
 
@@ -264,7 +265,7 @@ export default function UploadFiles() {
                       key={id}
                       onDragOver={(event) => { event.preventDefault(); setIsDragging(id); }}
                       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setIsDragging(false); }}
-                      onDrop={(event) => { event.preventDefault(); setIsDragging(false); addFiles(Array.from(event.dataTransfer.files)); }}
+                      onDrop={(event) => { event.preventDefault(); setIsDragging(false); addFiles(Array.from(event.dataTransfer.files), id); }}
                     >
                       {createElement(Icon, { className: "upload-file-section__icon", size: 27, strokeWidth: 1.8 })}
                       <strong>{title}</strong>
@@ -276,15 +277,16 @@ export default function UploadFiles() {
                         type="file"
                         multiple
                         accept={extensions.join(",")}
-                        onChange={(event) => { addFiles(Array.from(event.target.files || [])); event.target.value = ""; }}
+                        onChange={(event) => { addFiles(Array.from(event.target.files || []), id); event.target.value = ""; }}
                       />
                     </section>
                   ))}
                 </div>
                 <small className="upload-file-guidance">Up to {MAX_FILES} files total · 10 MB per file</small>
 
-                {selectedFiles.length > 0 && <div className="upload-queue"><div className="upload-queue__heading"><span>Ready to Upload</span><b>{selectedFiles.length}/{MAX_FILES}</b></div>{selectedFiles.map((file) => {
-                  return <div className="upload-queue__item" key={`${file.name}-${file.size}-${file.lastModified}`}><FileTypeIcon fileName={file.name} /><span className="upload-queue__name"><strong>{file.name}</strong><small>{formatBytes(file.size)}</small></span><button type="button" onClick={() => removeFile(file)} disabled={isUploadingFiles} aria-label={`Remove ${file.name}`}>Remove</button></div>;
+                {selectedFiles.length > 0 && <div className="upload-queue"><div className="upload-queue__heading"><span>Ready to Upload</span><b>{selectedFiles.length}/{MAX_FILES}</b></div>{selectedFiles.map((entry) => {
+                  const { file, category } = entry;
+                  return <div className="upload-queue__item" key={`${file.name}-${file.size}-${file.lastModified}`}><FileTypeIcon fileName={file.name} /><span className="upload-queue__name"><strong>{file.name}</strong><small>{category.toUpperCase()} · {formatBytes(file.size)}</small></span><button type="button" onClick={() => removeFile(entry)} disabled={isUploadingFiles} aria-label={`Remove ${file.name}`}>Remove</button></div>;
                 })}</div>}
 
                 {(localError || uploadError) && <div className="upload-files-message upload-files-message--error" role="alert"><CircleHelp size={16} /><span>{localError || uploadError}</span></div>}
@@ -312,7 +314,8 @@ export default function UploadFiles() {
           </div>}
           {savedFiles.length ? <ul>{savedFiles.map((file, index) => {
             const isFileActionActive = fileAction?.fileId === file._id;
-            return <li key={file._id || `${file.originalName}-${file.uploadedAt || index}`}><span className="upload-files-saved__icon"><FileTypeIcon fileName={file.originalName || ""} size={18} /></span><span className="upload-files-saved__name"><strong>{file.originalName || "Project file"}</strong><small>{formatDate(file.uploadedAt)} · {file.fileType || "File"}</small></span><span className="upload-files-saved__actions"><button type="button" onClick={() => handleSavedFileAction(file, "view")} disabled={!file._id || Boolean(fileAction)} title="View file" aria-label={`View ${file.originalName || "project file"}`}>{isFileActionActive && fileAction.mode === "view" ? <LoaderCircle className="upload-files-state__spin" size={15} /> : <Eye size={15} />}</button><button type="button" onClick={() => handleSavedFileAction(file, "download")} disabled={!file._id || Boolean(fileAction)} title="Download file" aria-label={`Download ${file.originalName || "project file"}`}>{isFileActionActive && fileAction.mode === "download" ? <LoaderCircle className="upload-files-state__spin" size={15} /> : <Download size={15} />}</button><button type="button" onClick={() => setPendingDeleteFile(file)} disabled={!file._id || Boolean(fileAction)} title="Delete file" aria-label={`Delete ${file.originalName || "project file"}`}>{isFileActionActive && fileAction.mode === "delete" ? <LoaderCircle className="upload-files-state__spin" size={15} /> : <Trash2 size={15} />}</button></span></li>;
+            const hasNewerVersion = savedFiles.some((candidate) => candidate.category === file.category && candidate.originalName?.toLowerCase() === file.originalName?.toLowerCase() && Number(candidate.version || 1) > Number(file.version || 1));
+            return <li key={file._id || `${file.originalName}-${file.uploadedAt || index}`}><span className="upload-files-saved__icon"><FileTypeIcon fileName={file.originalName || ""} size={18} /></span><span className="upload-files-saved__name"><strong>{file.originalName || "Project file"}</strong><small>{String(file.category || "other").toUpperCase()} · v{file.version || 1} · {formatDate(file.uploadedAt)}{file.uploadedBy?.name ? " Uploaded by " + file.uploadedBy.name : ""} · {file.fileType || "File"}</small></span><span className="upload-files-saved__actions"><button type="button" onClick={() => handleSavedFileAction(file, "view")} disabled={!file._id || Boolean(fileAction)} title="View file" aria-label={`View ${file.originalName || "project file"}`}>{isFileActionActive && fileAction.mode === "view" ? <LoaderCircle className="upload-files-state__spin" size={15} /> : <Eye size={15} />}</button><button type="button" onClick={() => handleSavedFileAction(file, "download")} disabled={!file._id || Boolean(fileAction)} title="Download file" aria-label={`Download ${file.originalName || "project file"}`}>{isFileActionActive && fileAction.mode === "download" ? <LoaderCircle className="upload-files-state__spin" size={15} /> : <Download size={15} />}</button>{!hasNewerVersion && <button type="button" onClick={() => setPendingDeleteFile(file)} disabled={!file._id || Boolean(fileAction)} title="Delete latest version" aria-label={`Delete ${file.originalName || "project file"}`}>{isFileActionActive && fileAction.mode === "delete" ? <LoaderCircle className="upload-files-state__spin" size={15} /> : <Trash2 size={15} />}</button>}</span></li>;
           })}</ul> : <p className="upload-files-saved__empty">Files you upload will appear here.</p>}
         </section>}
 

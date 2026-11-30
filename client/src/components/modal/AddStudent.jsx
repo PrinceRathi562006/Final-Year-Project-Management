@@ -10,6 +10,7 @@ const AddStudent = () => {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
+    rollNo: "",
     department: "",
     password: "",
   });
@@ -19,7 +20,7 @@ const AddStudent = () => {
     e.preventDefault();
     try {
       await dispatch(createStudent(formData)).unwrap();
-      setFormData({ name: "", email: "", department: "", password: "" });
+      setFormData({ name: "", email: "", rollNo: "", department: "", password: "" });
       dispatch(toggleStudentModal());
     } catch {
       // The createStudent thunk displays the error message.
@@ -58,6 +59,11 @@ const AddStudent = () => {
                   }
                   className="input-field w-full py-1 border-b border-slate-600 focus:outline-none"
                 />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Roll number</label>
+                <input type="text" required value={formData.rollNo} onChange={(e) => setFormData({ ...formData, rollNo: e.target.value.toUpperCase() })} className="input-field w-full py-1 border-b border-slate-600 focus:outline-none" />
               </div>
 
               {/* Add email */}

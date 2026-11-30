@@ -35,7 +35,7 @@
 .upload-dropzone>strong i { color:#344E41;font-style:normal;text-decoration:underline;text-underline-offset:3px; }
 .upload-dropzone>small { color:#847b6d;font-size:9px;line-height:1.4; }
 .upload-files-visually-hidden { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;clip-path:inset(50%); }
-.upload-file-sections { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px; }
+.upload-file-sections { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px; }
 .upload-file-section { display:flex;min-width:0;min-height:142px;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:11px 8px;border:1px dashed #aeb9bd;border-radius:5px;background:#fff;text-align:center;transition:border-color .18s,background .18s; }
 .upload-file-section:hover,.upload-file-section.is-dragging { border-color:#4b91bd;background:#f3f9fc; }
 .upload-file-section__icon { flex:none;color:#8798a3; }

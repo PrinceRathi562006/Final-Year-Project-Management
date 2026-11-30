@@ -175,3 +175,4 @@
 
 .proposal-status__actions button { display:inline-flex; flex:none; align-items:center; gap:7px; padding:0; border:0; background:transparent; color:#586f61; cursor:pointer; font:650 10px 'DM Sans',sans-serif; }
 .proposal-status__actions button:hover { text-decoration:underline; }
+.proposal-status__remarks{margin:12px 0;padding:11px;border:1px solid #ddc3b8;background:#f5e9e3}.proposal-status__remarks strong{color:#95594b;font:8px 'DM Mono',monospace;letter-spacing:.06em;text-transform:uppercase}.proposal-status__remarks p{margin:5px 0 0;color:#694d43;font-size:10px;line-height:1.6}

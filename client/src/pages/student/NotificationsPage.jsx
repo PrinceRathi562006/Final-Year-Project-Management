@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { ArrowLeft, ArrowUpRight, Bell, Check, CircleHelp, LoaderCircle, RefreshCw } from "lucide-react";
-import { fetchStudentNotifications } from "../../store/slices/notificationSlice";
+import { fetchStudentNotifications, markAllNotificationsRead, markNotificationRead } from "../../store/slices/notificationSlice";
 import "./NotificationsPage.css";
 
 const typeLabels = {
@@ -45,13 +45,13 @@ export default function NotificationsPage() {
           <p>Updates about your project and supervisor are gathered here so you can pick up the thread when you’re ready.</p>
         </section>
         <section className="student-notifications__panel" aria-labelledby="student-notifications-title">
-          <header><div><span>RECENT ACTIVITY</span><h2 id="student-notifications-title">Notifications</h2></div><small>{unreadCount} UNREAD</small></header>
+          <header><div><span>RECENT ACTIVITY</span><h2 id="student-notifications-title">Notifications</h2></div><div className="student-notifications__header-actions"><small>{unreadCount} UNREAD</small>{unreadCount > 0 && <button type="button" onClick={() => dispatch(markAllNotificationsRead())}>Mark all read</button>}</div></header>
           {loading && <div className="student-notifications__state" role="status"><LoaderCircle className="student-notifications__spin" size={17} /> Loading notifications…</div>}
           {!loading && error && <div className="student-notifications__error" role="alert"><CircleHelp size={17} /><span>{error}</span><button type="button" onClick={() => dispatch(fetchStudentNotifications())}><RefreshCw size={13} /> Try again</button></div>}
           {!loading && !error && list.length === 0 && <div className="student-notifications__empty"><span><Check size={20} /></span><h3>You’re all caught up.</h3><p>New project and supervisor updates will appear here.</p></div>}
           {!loading && !error && list.length > 0 && <ul>{list.map((notification) => {
             const content = <><span className={`student-notifications__icon student-notifications__icon--${notification.priority || "low"}`}><Bell size={15} /></span><span className="student-notifications__copy"><small>{typeLabels[notification.type] || "Notification"}</small><strong>{notification.message}</strong><time dateTime={notification.createdAt || undefined}>{formatDate(notification.createdAt)}</time></span><ArrowUpRight className="student-notifications__arrow" size={15} /></>;
-            return <li className={notification.isRead ? "is-read" : "is-unread"} key={notification._id}>{getInternalLink(notification.link) ? <Link to={getInternalLink(notification.link)}>{content}</Link> : <div>{content}</div>}</li>;
+            return <li className={notification.isRead ? "is-read" : "is-unread"} key={notification._id}><div className="student-notifications__row">{getInternalLink(notification.link) ? <Link to={getInternalLink(notification.link)} onClick={() => !notification.isRead && dispatch(markNotificationRead(notification._id))}>{content}</Link> : <div>{content}</div>}{!notification.isRead && <button className="student-notifications__mark-read" type="button" onClick={() => dispatch(markNotificationRead(notification._id))} aria-label="Mark notification as read">Mark read</button>}</div></li>;
           })}</ul>}
         </section>
         <footer className="student-notifications__footer"><Link to="/student"><ArrowLeft size={14} /> Back to project desk</Link><Link to="/student/feedback">Supervisor feedback <ArrowUpRight size={13} /></Link></footer>

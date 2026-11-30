@@ -177,3 +177,4 @@ body:has(.student-workspace-shell) .Toastify__toast--info { border:1px solid #DC
   .admin-workspace-shell>.admin-workspace-header .admin-workspace-account>span:not(.admin-workspace-avatar){max-width:62px}
   .admin-workspace-shell>.admin-workspace-header nav a{padding-right:8px;padding-left:8px;font-size:9px}
 }
+.workspace-unread-badge{display:inline-grid;min-width:15px;height:15px;place-items:center;margin-left:5px;padding:0 3px;border-radius:999px;background:#a66d49;color:#fffaf0;font:7px/1 'DM Mono',monospace;vertical-align:middle}

@@ -65,11 +65,13 @@ const logout = asyncHandler(async (req, res, next) => {
 });
 
 const forgotPassword = asyncHandler(async (req, res, next) => {
-    const user = await User.findOne({ email: req.body.email});
-
-    if(!user){
-        return next(new ErrorHandler("User not found with this email", 404));
-    }
+    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const user = email ? await User.findOne({ email }) : null;
+    const genericResponse = {
+        success: true,
+        message: "If that email exists, we sent a link.",
+    };
+    if (!user) return res.status(200).json(genericResponse);
 
     const resetToken = user.getResetPasswordToken();
 
@@ -85,15 +87,14 @@ const forgotPassword = asyncHandler(async (req, res, next) => {
             subject: "FYP SYSTEM - 🔐 PASSWORD Reset Request",
             message,
         });
-        res.status(200).json({
-            success: true,
-            message: `Email sent ${user.email} successfully`,
-        });
+        res.status(200).json(genericResponse);
     } catch (error) {
         user.resetPasswordToken = undefined;
         user.resetPasswordExpires = undefined;
         await user.save({ validateBeforeSave: false });
-        return next(new ErrorHandler(error.message || "Cannot send email", 500));
+        // Keep the response identical for existing and unknown accounts.
+        console.error("Password reset email could not be sent:", error.message);
+        return res.status(200).json(genericResponse);
     }
 });
 
@@ -127,6 +128,34 @@ const resetPassword = asyncHandler(async (req, res, next) => {
     generateToken(user, 200, "Password reset successful", res, req);
 });
 
+const updateProfile = asyncHandler(async (req, res, next) => {
+    const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
+    const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (!name || name.length > 50 || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return next(new ErrorHandler("Provide a valid name and email address", 400));
+    }
+    const existing = await User.findOne({ email, _id: { $ne: req.user._id } });
+    if (existing) return next(new ErrorHandler("An account already uses this email address", 409));
+    const user = await User.findByIdAndUpdate(req.user._id, { $set: { name, email } }, { new: true, runValidators: true });
+    res.status(200).json({ success: true, user, message: "Profile updated successfully" });
+});
+
+const changePassword = asyncHandler(async (req, res, next) => {
+    const { currentPassword, newPassword, confirmPassword } = req.body;
+    if (!currentPassword || !newPassword || !confirmPassword) return next(new ErrorHandler("Complete all password fields", 400));
+    if (newPassword.length < 8) return next(new ErrorHandler("New password must be at least 8 characters", 400));
+    if (newPassword !== confirmPassword) return next(new ErrorHandler("New password and confirmation do not match", 400));
+    const user = await User.findById(req.user._id).select("+password");
+    if (!user || !(await user.comparePassword(currentPassword))) return next(new ErrorHandler("Current password is incorrect", 400));
+    user.password = newPassword;
+    await user.save();
+    const safeUser = user.toObject();
+    delete safeUser.password;
+    delete safeUser.resetPasswordToken;
+    delete safeUser.resetPasswordExpires;
+    res.status(200).json({ success: true, user: safeUser, message: "Password changed successfully" });
+});
+
 const deleteUser = asyncHandler(async (req, res, next) => {
     const { id } = req.params;
 
@@ -154,5 +183,7 @@ module.exports = {
     logout,
     forgotPassword,
     resetPassword,
+    updateProfile,
+    changePassword,
     deleteUser
 };

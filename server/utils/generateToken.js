@@ -25,7 +25,6 @@ const generateToken = (user, statusCode, message, res, req) => {
         success: true,
         user: safeUser,
         message,
-        token,
     })
 }
 

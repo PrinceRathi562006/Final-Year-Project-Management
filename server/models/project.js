@@ -6,6 +6,8 @@ const projectSchema = new mongoose.Schema({
         ref: "User",
         required: [true, "Student ID is required"]
     },
+    team: { type: mongoose.Schema.Types.ObjectId, ref: "Team", default: null },
+    teamMembers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     supervisor: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
@@ -28,6 +30,12 @@ const projectSchema = new mongoose.Schema({
         default: "pending",
         enum: ["pending", "approved", "rejected", "completed"],
     },
+    remarks: {
+        type: String,
+        trim: true,
+        maxlength: [750, "Project review remarks cannot exceed 750 characters"],
+        default: "",
+    },
     files: [
         {
             fileType: {
@@ -38,16 +46,39 @@ const projectSchema = new mongoose.Schema({
                 type: String,
                 required: true,
             },
+            storageProvider: {
+                type: String,
+                enum: ["local", "cloudinary"],
+                default: "local",
+            },
+            cloudinaryPublicId: String,
+            cloudinaryResourceType: String,
             originalName: {
                 type: String,
                 required: true,
+            },
+            category: {
+                type: String,
+                enum: ["proposal", "report", "ppt", "code", "other"],
+                default: "other",
+            },
+            version: {
+                type: Number,
+                min: 1,
+                default: 1,
             },
             uploadedAt: {
                 type: Date,
                 default: Date.now,
             },
+            uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
         }
     ],
+    fileVersionCounters: [new mongoose.Schema({
+        category: { type: String, enum: ["proposal", "report", "ppt", "code", "other"], required: true },
+        originalName: { type: String, required: true },
+        latestVersion: { type: Number, min: 1, required: true },
+    }, { _id: false })],
     feedback: [new mongoose.Schema({
             supervisorId: {
                 type: mongoose.Schema.Types.ObjectId,

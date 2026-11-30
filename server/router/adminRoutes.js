@@ -24,6 +24,11 @@ const {
 } = require("../middlewares/authMiddleware.js");
 
 const router = express.Router();
+const teams = require("../controllers/teamController.js");
+router.get("/groups", isAuthenticated, isAuthorized("Admin"), teams.listTeams);
+router.post("/groups", isAuthenticated, isAuthorized("Admin"), teams.adminCreateTeam);
+router.patch("/groups/:id", isAuthenticated, isAuthorized("Admin"), teams.adminUpdateTeam);
+router.post("/groups/:id/invites", isAuthenticated, isAuthorized("Admin"), teams.inviteStudent);
 
 router.post(
   "/create-student",

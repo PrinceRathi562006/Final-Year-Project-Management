@@ -46,6 +46,15 @@ export const respondToTeacherRequest = createAsyncThunk("teacher/respondToReques
   } catch (error) { return thunkAPI.rejectWithValue(errorMessage(error, "Could not update this request.")); }
 });
 
+export const addTeacherProjectFeedback = createAsyncThunk("teacher/addProjectFeedback", async ({ projectId, title, message, type }, thunkAPI) => {
+  try {
+    const response = await axiosInstance.post(`/teacher/projects/${encodeURIComponent(projectId)}/feedback`, { title, message, type });
+    return { projectId, feedback: response.data.data?.feedback };
+  } catch (error) {
+    return thunkAPI.rejectWithValue(errorMessage(error, "Could not share feedback."));
+  }
+});
+
 const teacherSlice = createSlice({
   name: "teacher",
   initialState: { assignedStudents: [], files: [], filesLoading: false, filesError: null, pendingRequests: [], requestHistory: [], historyLoading: false, historyError: null, dashboardStats: {}, dashboardStudents: [], dashboardProjects: [], upcomingDeadlines: [], dashboardLoading: false, dashboardError: null, rosterStudents: [], rosterLoading: false, rosterError: null, loading: false, error: null, requestsLoading: false, requestsError: null, requestActionId: null },
@@ -75,6 +84,11 @@ const teacherSlice = createSlice({
         : student);
       state.dashboardProjects = state.dashboardProjects.map((project) => project._id === action.payload._id ? { ...project, deadline: action.payload.deadline } : project);
       state.upcomingDeadlines = state.upcomingDeadlines.map((project) => project._id === action.payload._id ? { ...project, deadline: action.payload.deadline } : project).filter((project) => project.deadline && new Date(project.deadline) >= new Date());
+    })
+    .addCase(addTeacherProjectFeedback.fulfilled, (state, action) => {
+      state.rosterStudents = state.rosterStudents.map((student) => student.project?._id === action.payload.projectId
+        ? { ...student, project: { ...student.project, feedbackCount: (student.project.feedbackCount || 0) + 1, latestFeedback: action.payload.feedback } }
+        : student);
     }),
 });
 

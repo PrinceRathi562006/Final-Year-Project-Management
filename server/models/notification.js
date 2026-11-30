@@ -30,7 +30,11 @@ const notificationSchema = new mongoose.Schema(
         type: String,
         enum: ["high", "medium", "low"],
         default: "low",
-    }
+    },
+    reminderKey: {
+      type: String,
+      default: undefined,
+    },
   },
   {
     timestamps: true,
@@ -40,6 +44,7 @@ const notificationSchema = new mongoose.Schema(
 // NOTE: Indexing for better query performance
 
 notificationSchema.index({ user: 1, isRead: 1 });
+notificationSchema.index({ user: 1, reminderKey: 1 }, { unique: true, sparse: true });
 
 const Notification =
   mongoose.models.Notification ||

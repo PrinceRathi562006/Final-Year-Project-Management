@@ -6,6 +6,7 @@ const mongoose = require("mongoose");
 const Project = require("../models/project");
 const Deadline = require("../models/deadline");
 const Notification = require("../models/notification");
+const { sendProjectEmail } = require("../services/projectEmailService");
 
 const publicUser = (user) => {
   const result = user.toObject ? user.toObject() : { ...user };
@@ -15,10 +16,10 @@ const publicUser = (user) => {
   return result;
 };
 const createStudent = asyncHandler(async (req, res, next) => {
-  const { name, email, password, department } = req.body;
+  const { name, email, password, department, rollNo } = req.body;
 
-  if (!name || !email || !password || !department) {
-    return next(new ErrorHandler("Please provide all required fields", 400));
+  if (!name || !email || !password || !department || !rollNo) {
+    return next(new ErrorHandler("Please provide name, roll number, email, password and department", 400));
   }
 
   const user = await userServices.createUser({
@@ -26,6 +27,7 @@ const createStudent = asyncHandler(async (req, res, next) => {
     email,
     password,
     department,
+    rollNo: String(rollNo).trim().toUpperCase(),
     role: "Student",
   });
   const safeUser = publicUser(user);
@@ -48,9 +50,9 @@ const updateStudent = asyncHandler(async (req, res, next) => {
     }
 
     const updatedData = {};
-    for (const field of ["name", "email", "department"]) {
+    for (const field of ["name", "email", "department", "rollNo"]) {
       if (req.body[field] !== undefined) {
-        updatedData[field] = req.body[field];
+        updatedData[field] = field === "rollNo" ? String(req.body[field]).trim().toUpperCase() : req.body[field];
       }
     }
     if (!Object.keys(updatedData).length) return next(new ErrorHandler("Provide at least one field to update", 400));
@@ -212,16 +214,27 @@ const getAllProject = asyncHandler(async (req, res) => {
 const updateProjectStatus = asyncHandler(async (req, res, next) => {
   const { id } = req.params;
   const { status } = req.body;
+  const remarks = typeof req.body.remarks === "string" ? req.body.remarks.trim() : "";
   if (!mongoose.isValidObjectId(id)) return next(new ErrorHandler("Please provide a valid project ID", 400));
   if (!["approved", "rejected", "completed"].includes(status)) return next(new ErrorHandler("Status must be approved, rejected, or completed", 400));
-  const project = await Project.findByIdAndUpdate(id, { $set: { status } }, { new: true, runValidators: true }).populate("student", "name email");
+  if (remarks.length > 750) return next(new ErrorHandler("Review remarks cannot exceed 750 characters", 400));
+  if (status === "rejected" && !remarks) return next(new ErrorHandler("Add a reason when requesting project changes", 400));
+  const updates = { status, remarks: status === "rejected" ? remarks : "" };
+  const project = await Project.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true }).populate("student", "name email").populate("supervisor", "name email");
   if (!project) return next(new ErrorHandler("Project not found", 404));
   if (project.student?._id) {
+    const message = status === "rejected"
+      ? `Your project proposal '${project.title}' needs changes. ${remarks}`
+      : `Your project proposal '${project.title}' was ${status}.`;
     try {
-      await Notification.create({ user: project.student._id, message: `Your project proposal '${project.title}' was ${status}.`, type: status === "rejected" ? "rejection" : "approval", link: "/student", priority: "medium" });
+      await Notification.create({ user: project.student._id, message, type: status === "rejected" ? "rejection" : "approval", link: status === "rejected" ? "/student/submit-proposal" : "/student", priority: "medium" });
     } catch (notificationError) {
       // Status changes must succeed even when the optional notification cannot be stored.
       console.error("Project status notification failed:", notificationError.message);
+    }
+    if (["approved", "rejected"].includes(status)) {
+      sendProjectEmail(project.student, status === "approved" ? "Your project proposal was approved" : "Changes requested on your project proposal", message, status === "rejected" ? "/student/submit-proposal" : "/student")
+        .catch((emailError) => console.error("Project status email failed:", emailError.message));
     }
   }
   res.status(200).json({ success: true, data: { project }, message: `Project ${status} successfully` });

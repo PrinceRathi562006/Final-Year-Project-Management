@@ -13,14 +13,23 @@ const {
   getFeedback,
   getDashboardStats,
   getStudentNotifications,
+  requestMeeting,
+  getStudentMeetings,
 } = require("../controllers/studentController.js");
 const {
   isAuthenticated,
   isAuthorized,
 } = require("../middlewares/authMiddleware.js");
-const { upload, handleUploadError } = require("../middlewares/upload.js");
+const { upload, handleUploadError, validateUploadedFileSignatures } = require("../middlewares/upload.js");
 
 const router = express.Router();
+const teams = require("../controllers/teamController.js");
+router.get("/groups", isAuthenticated, isAuthorized("Student"), teams.listTeams);
+router.post("/groups", isAuthenticated, isAuthorized("Student"), teams.createTeam);
+router.post("/groups/:id/invites", isAuthenticated, isAuthorized("Student"), teams.inviteStudent);
+router.patch("/groups/:id/invites/respond", isAuthenticated, isAuthorized("Student"), teams.respondInvite);
+router.patch("/groups/:id/leader", isAuthenticated, isAuthorized("Student"), teams.updateLeader);
+router.post("/groups/:id/proposal", isAuthenticated, isAuthorized("Student"), teams.submitTeamProposal);
 
 router.get(
   "/project",
@@ -49,6 +58,7 @@ router.post(
   isAuthorized("Student"),
   upload.array("files", 10),
   handleUploadError,
+  validateUploadedFileSignatures,
   uploadFiles,
 );
 
@@ -100,6 +110,9 @@ router.get(
   isAuthorized("Student"),
   getFeedback,
 );
+
+router.get("/meetings", isAuthenticated, isAuthorized("Student"), getStudentMeetings);
+router.post("/meetings", isAuthenticated, isAuthorized("Student"), requestMeeting);
 
 router.get(
   "/fetch-dashboard-stats",

@@ -15,7 +15,7 @@ const userSchema = new mongoose.Schema({
         required: [true, "Email is required"],
         unique: true,
         lowercase: true,
-        match: [/^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/,
+    match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/,
         "Please enter a valid email address"]
     },
     password: {
@@ -37,6 +37,8 @@ const userSchema = new mongoose.Schema({
         trim: true,
         default: null
     },
+    rollNo: { type: String, trim: true, uppercase: true, sparse: true, unique: true, maxlength: 30 },
+    team: { type: mongoose.Schema.Types.ObjectId, ref: "Team", default: null },
     experties: {
         type: [String],
         default: []

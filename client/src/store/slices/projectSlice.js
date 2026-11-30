@@ -13,9 +13,9 @@ export const getAllProjects = createAsyncThunk("project/getAllProjects", async (
   }
 });
 
-export const updateProjectStatus = createAsyncThunk("project/updateProjectStatus", async ({ id, status }, thunkAPI) => {
+export const updateProjectStatus = createAsyncThunk("project/updateProjectStatus", async ({ id, status, remarks = "" }, thunkAPI) => {
   try {
-    const response = await axiosInstance.patch(`/admin/projects/${id}/status`, { status });
+    const response = await axiosInstance.patch(`/admin/projects/${id}/status`, { status, remarks });
     toast.success(response.data.message || "Project status updated");
     return response.data.data.project;
   } catch (error) {

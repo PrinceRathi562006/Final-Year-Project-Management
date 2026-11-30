@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 require('dotenv').config();
 const cookieParser = require('cookie-parser');
 const {errorMiddleware} = require('./middlewares/error');
@@ -7,10 +8,11 @@ const authRouter = require('./router/userRoute.js');
 const adminRouter = require('./router/adminRoutes.js')
 const studentRouter = require('./router/studentRoutes.js')
 const teacherRouter = require('./router/teacherRoutes.js')
-const path = require("path");
-const fs = require('fs');
+const notificationRouter = require('./router/notificationRoutes.js')
 
 const app = express();
+
+app.use(helmet());
 
 const allowedOrigins = new Set([
     "http://localhost:5173",
@@ -32,12 +34,6 @@ app.use(
     })
 );
 
-const uploadsDir = path.join(__dirname, "../uploads");
-const tempDir = path.join(__dirname, "temp");
-
-if(!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, {recursive: true});
-if(!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, {recursive: true});
-
 app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -46,6 +42,7 @@ app.use(("/api/v1/auth"), authRouter);
 app.use(("/api/v1/admin"), adminRouter);
 app.use(("/api/v1/student"), studentRouter);
 app.use(("/api/v1/teacher"), teacherRouter);
+app.use(("/api/v1/notifications"), notificationRouter);
 
 // use in last
 app.use(errorMiddleware);

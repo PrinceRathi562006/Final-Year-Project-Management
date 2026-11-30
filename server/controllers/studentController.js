@@ -10,6 +10,13 @@ const requestService = require("../services/requestServices.js");
 const notificationService = require("../services/notificationServices.js");
 const mongoose = require("mongoose");
 const Deadline = require("../models/deadline.js");
+const { deleteCloudFile, isConfigured } = require("../services/cloudStorageService.js");
+const { streamCloudFile, isSafeInlinePreview } = require("../utils/fileDelivery.js");
+const MeetingRequest = require("../models/meetingRequest.js");
+
+const isProjectStudent = (project, studentId) =>
+  String(project.student?._id || project.student) === String(studentId) ||
+  (project.teamMembers || []).some((member) => String(member?._id || member) === String(studentId));
 
 const resolveProjectFilePath = (storedPath, projectId) => {
   const uploadsRoot = path.resolve(__dirname, "../uploads");
@@ -52,6 +59,7 @@ const getStudentProject = asyncHandler(async (req, res, next) => {
       message: "No project found for this student",
     });
   }
+  await project.populate("files.uploadedBy", "name rollNo");
   res.status(200).json({
     success: true,
     data: { project },
@@ -62,6 +70,7 @@ const submitProposal = asyncHandler(async (req, res, next) => {
   const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
   const description = typeof req.body.description === "string" ? req.body.description.trim() : "";
   const studentId = req.user._id;
+  if (req.user.team) return next(new ErrorHandler("Submit proposals from your group workspace so the project is shared with your team", 400));
 
   if (!title || title.length > 200 || !description || description.length > 2000) {
     return next(new ErrorHandler("Provide a title (up to 200 characters) and description (up to 2000 characters)", 400));
@@ -98,9 +107,8 @@ const uploadFiles = asyncHandler(async (req, res, next) => {
   const { projectId } = req.params;
   const studentId = req.user._id;
   const project = await projectService.getProjectById(projectId);
-  const projectStudentId = project.student?._id || project.student;
-
-  if (!project || projectStudentId.toString() !== studentId.toString()) {
+  if (!project) return next(new ErrorHandler("Project not found", 404));
+  if (!isProjectStudent(project, studentId)) {
     return next(
       new ErrorHandler("Not authorized to upload files to this project", 403),
     );
@@ -110,10 +118,15 @@ const uploadFiles = asyncHandler(async (req, res, next) => {
     return next(new ErrorHandler("No files uploaded", 400));
   }
 
+  if (!isConfigured()) return next(new ErrorHandler("Cloud file storage is not configured. Set the Cloudinary credentials on the server.", 503));
+  const categories = Array.isArray(req.body.categories) ? req.body.categories : req.body.categories ? [req.body.categories] : [];
+  const uploadFilesWithCategories = req.files.map((file, index) => ({ ...file, category: categories[index] || "other", uploadedBy: studentId }));
+
   const updatedProject = await projectService.addFilesToProject(
     projectId,
-    req.files,
+    uploadFilesWithCategories,
   );
+  await updatedProject.populate("files.uploadedBy", "name rollNo");
 
   res.status(200).json({
     success: true,
@@ -127,9 +140,7 @@ const getProjectFile = asyncHandler(async (req, res, next) => {
   const studentId = req.user._id;
   const project = await projectService.getProjectById(projectId);
   if (!project) return next(new ErrorHandler("Project not found", 404));
-  const projectStudentId = project.student?._id || project.student;
-
-  if (projectStudentId.toString() !== studentId.toString()) {
+  if (!isProjectStudent(project, studentId)) {
     return next(
       new ErrorHandler("You are not authorized to view this project file", 403),
     );
@@ -138,6 +149,12 @@ const getProjectFile = asyncHandler(async (req, res, next) => {
   const projectFile = project.files.id(fileId);
   if (!projectFile) {
     return next(new ErrorHandler("Project file not found", 404));
+  }
+
+  if (projectFile.storageProvider === "cloudinary" || /^https:\/\//i.test(projectFile.fileUrl)) {
+    try { await streamCloudFile(res, { ...projectFile.toObject(), originalName: projectFile.originalName }, "inline"); }
+    catch { return next(new ErrorHandler("The stored project file is unavailable", 404)); }
+    return;
   }
 
   const filePath = resolveProjectFilePath(projectFile.fileUrl, projectId);
@@ -153,7 +170,14 @@ const getProjectFile = asyncHandler(async (req, res, next) => {
     );
   }
 
-  res.type(projectFile.fileType || "application/octet-stream");
+  if (!isSafeInlinePreview(projectFile)) {
+    return res.download(filePath, path.basename(projectFile.originalName || filePath));
+  }
+  const previewTypes = { ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" };
+  res.type(previewTypes[path.extname(projectFile.originalName || "").toLowerCase()]);
+  res.set("Content-Disposition", `inline; filename="${path.basename(projectFile.originalName || "project-file").replace(/["\r\n]/g, "_")}"`);
+  res.set("X-Content-Type-Options", "nosniff");
+  res.set("Cache-Control", "private, no-store");
   return res.sendFile(filePath, (error) => {
     if (error && !res.headersSent) next(error);
   });
@@ -164,9 +188,7 @@ const downloadFile = asyncHandler(async (req, res, next) => {
   const studentId = req.user._id;
   const project = await projectService.getProjectById(projectId);
   if (!project) return next(new ErrorHandler("Project not found", 404));
-  const projectStudentId = project.student?._id || project.student;
-
-  if (projectStudentId.toString() !== studentId.toString()) {
+  if (!isProjectStudent(project, studentId)) {
     return next(new ErrorHandler("You are not authorized to download files from this project", 403));
   }
 
@@ -175,8 +197,14 @@ const downloadFile = asyncHandler(async (req, res, next) => {
     return next(new ErrorHandler("Project file not found", 404));
   }
 
+  if (projectFile.storageProvider === "cloudinary" || /^https:\/\//i.test(projectFile.fileUrl)) {
+    try { await streamCloudFile(res, { ...projectFile.toObject(), originalName: projectFile.originalName }, "attachment"); }
+    catch { return next(new ErrorHandler("The stored project file is unavailable", 404)); }
+    return;
+  }
+
   const filePath = resolveProjectFilePath(projectFile.fileUrl, projectId);
-  if (!filePath) {
+  if (!filePath && projectFile.storageProvider !== "cloudinary") {
     return next(new ErrorHandler("Invalid project file location", 400));
   }
 
@@ -196,9 +224,7 @@ const deleteProjectFile = asyncHandler(async (req, res, next) => {
   const studentId = req.user._id;
   const project = await projectService.getProjectById(projectId);
   if (!project) return next(new ErrorHandler("Project not found", 404));
-  const projectStudentId = project.student?._id || project.student;
-
-  if (projectStudentId.toString() !== studentId.toString()) {
+  if (!isProjectStudent(project, studentId)) {
     return next(
       new ErrorHandler(
         "You are not authorized to delete files from this project",
@@ -211,16 +237,18 @@ const deleteProjectFile = asyncHandler(async (req, res, next) => {
   if (!projectFile) {
     return next(new ErrorHandler("Project file not found", 404));
   }
+  const hasNewerVersion = project.files.some((entry) => entry.category === projectFile.category
+    && entry.originalName.toLowerCase() === projectFile.originalName.toLowerCase()
+    && Number(entry.version || 1) > Number(projectFile.version || 1));
+  if (hasNewerVersion) return next(new ErrorHandler("Previous file versions are kept in the project history", 409));
 
-  const filePath = resolveProjectFilePath(projectFile.fileUrl, projectId);
-  if (!filePath) {
-    return next(new ErrorHandler("Invalid project file location", 400));
-  }
-
-  try {
-    await fs.promises.unlink(filePath);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+  if (projectFile.storageProvider === "cloudinary" || projectFile.cloudinaryPublicId) {
+    await deleteCloudFile({ publicId: projectFile.cloudinaryPublicId, resourceType: projectFile.cloudinaryResourceType || "raw" });
+  } else {
+    const filePath = resolveProjectFilePath(projectFile.fileUrl, projectId);
+    if (!filePath) return next(new ErrorHandler("Invalid project file location", 400));
+    try { await fs.promises.unlink(filePath); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
   }
 
   project.files.pull(fileId);
@@ -340,7 +368,7 @@ const getSupervisorRequest = asyncHandler(async (req, res) => {
 const getDashboardStats = asyncHandler(async (req, res, next) => {
   const studentId = req.user._id;
 
-  const project = await Project.findOne({ student: studentId })
+  const project = await Project.findOne({ $or: [{ student: studentId }, { teamMembers: studentId }] })
     .sort({ createdAt: -1 })
     .populate("supervisor", "name")
     .lean();
@@ -394,16 +422,16 @@ const getDashboardStats = asyncHandler(async (req, res, next) => {
 });
 
 const getStudentNotifications = asyncHandler(async (req, res) => {
-  const notifications = await Notification.find({ user: req.user._id })
-    .sort({ createdAt: -1 })
-    .limit(50)
-    .lean();
+  const [notifications, unreadCount] = await Promise.all([
+    Notification.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(50).lean(),
+    Notification.countDocuments({ user: req.user._id, isRead: false }),
+  ]);
 
   return res.status(200).json({
     success: true,
     data: {
       notifications,
-      unreadCount: notifications.filter((notification) => !notification.isRead).length,
+      unreadCount,
     },
   });
 });
@@ -413,9 +441,8 @@ const getFeedback = asyncHandler(async (req, res, next) => {
   const studentId = req.user._id;
 
   const project = await projectService.getProjectById(projectId);
-  const projectStudentId = project.student?._id || project.student;
-
-  if (projectStudentId.toString() !== studentId.toString()) {
+  if (!project) return next(new ErrorHandler("Project not found", 404));
+  if (!isProjectStudent(project, studentId)) {
     return next(new ErrorHandler("Not authorized to view feedback for this project", 403));
   }
 
@@ -434,6 +461,28 @@ const getFeedback = asyncHandler(async (req, res, next) => {
   })
 })
 
+const requestMeeting = asyncHandler(async (req, res, next) => {
+  const requestedAt = new Date(req.body.requestedAt);
+  const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
+  if (!req.body.requestedAt || Number.isNaN(requestedAt.getTime()) || requestedAt <= new Date()) return next(new ErrorHandler("Choose a meeting time in the future", 400));
+  if (message.length > 500) return next(new ErrorHandler("Meeting note cannot exceed 500 characters", 400));
+  const student = await User.findById(req.user._id).populate("supervisor", "name email");
+  const project = await projectService.getProjectByStudent(student._id);
+  if (!project || !["pending", "approved"].includes(project.status)) return next(new ErrorHandler("An active project is required to request a meeting", 400));
+  const supervisorId = project.supervisor || student?.supervisor?._id;
+  if (!supervisorId) return next(new ErrorHandler("Choose a supervisor before requesting a meeting", 400));
+  const request = await MeetingRequest.create({ student: student._id, supervisor: supervisorId, project: project._id, requestedAt, message });
+  try {
+    await notificationService.notifyUser(supervisorId, `${student.name} requested a project meeting for ${requestedAt.toLocaleString()}.`, "meeting", "/teacher/meetings", "medium");
+  } catch (error) { console.error("Meeting request notification failed:", error.message); }
+  res.status(201).json({ success: true, data: { request }, message: "Meeting request sent to your supervisor" });
+});
+
+const getStudentMeetings = asyncHandler(async (req, res) => {
+  const meetings = await MeetingRequest.find({ student: req.user._id }).populate("supervisor", "name email").populate("project", "title").sort({ requestedAt: 1 }).lean();
+  res.status(200).json({ success: true, data: { meetings } });
+});
+
 module.exports = {
   getStudentProject,
   submitProposal,
@@ -448,4 +497,6 @@ module.exports = {
   getDashboardStats,
   getStudentNotifications,
   getFeedback,
+  requestMeeting,
+  getStudentMeetings,
 };

@@ -12,6 +12,7 @@ if (typeof dns.setDefaultResultOrder === 'function') {
 
 const connectDB = require('./config/db.js');
 const app = require("./app.js");
+const { startDeadlineReminderJob, sendDeadlineReminders } = require("./services/deadlineReminderService.js");
 
 // -------------------
 // DataBase Connection
@@ -22,6 +23,10 @@ let server;
 
 const startServer = async () => {
     await connectDB();
+    startDeadlineReminderJob();
+    sendDeadlineReminders().catch((err) => {
+        console.error(`Startup deadline reminder run failed: ${err.message}`);
+    });
 
     // -------------------
     // Start Server

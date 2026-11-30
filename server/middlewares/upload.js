@@ -1,124 +1,71 @@
 const multer = require("multer");
 const path = require("path");
-const fs = require("fs");
-const __dirName = __dirname;
 
-const ensureDirExists = (dir) => {
-    if(!fs.existsSync(dir)){
-        fs.mkdirSync(dir, {recursive: true});
-    }
-};
-
-const storage = multer.diskStorage({
-    destination: (req, file, cb)=>{
-        let uploadPath;
-
-        if(req.route.path.includes("/upload/:projectId")){
-            uploadPath = path.join(__dirName, "../uploads/projects", req.params.projectId);
-        } else if(req.route.path.includes("/upload/:userId")){
-            uploadPath = path.join(__dirName, "../uploads/users", req.params.userId);
-        } else {
-            uploadPath = path.join(__dirName, "../uploads/temp");
-        }
-
-        ensureDirExists(uploadPath);
-        cb(null, uploadPath);
-    },
-
-    filename: (req, file, cb) => {
-        const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`
-        const ext = path.extname(file.originalname);
-        const baseName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9._-]/g, "_");
-        cb(null, `${baseName || "upload"}-${uniqueSuffix}${ext}`);
-    }
-});
+const allowedExtensions = new Set([
+  ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".zip", ".rar", ".tar",
+  ".jpg", ".jpeg", ".png", ".gif", ".txt",
+]);
 
 const fileFilter = (req, file, cb) => {
-    const allowedTypes = [
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-powerpoint",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "application/zip",
-    "application/x-zip-compressed",
-    "application/x-rar-compressed",
-    "application/x-rar",
-    "application/vnd.rar",
-    "application/octet-stream",
-    "image/jpeg",
-    "image/png",
-    "image/gif",
-    "text/plain",
-    "application/javascript",
-    "text/css",
-    "text/html",
-    "application/json",
-  ];
-
-  const allowedExtensions = [
-    ".pdf",
-    ".doc",
-    ".docx",
-    ".ppt",
-    ".pptx",
-    ".zip",
-    ".rar",
-    ".jpg",
-    ".jpeg",
-    ".png",
-    ".gif",
-    ".txt",
-    ".js",
-    ".css",
-    ".html",
-    ".json",
-  ];
-
-  const fileExt = path.extname(file.originalname).toLowerCase();
-
-  if(allowedTypes.includes(file.mimetype) || allowedExtensions.includes(fileExt)){
-    cb(null, true);
-  } else {
-    cb(new Error("Invalid files type. Only PDF, DOC, DOCX, PPTX, ZIP, RAR, IMAGES, and code files are allowed"),
-    false
-    );
+  const extension = path.extname(file.originalname || "").toLowerCase();
+  if (!allowedExtensions.has(extension)) {
+    return cb(new Error("Invalid file type. Upload PDF, Office documents, archives, images, or plain text files only."));
   }
+  cb(null, true);
+};
+
+const hasSignature = (buffer, signature, offset = 0) =>
+  buffer.length >= offset + signature.length && signature.every((byte, index) => buffer[offset + index] === byte);
+
+const isZip = (buffer) =>
+  hasSignature(buffer, [0x50, 0x4b, 0x03, 0x04]) ||
+  hasSignature(buffer, [0x50, 0x4b, 0x05, 0x06]) ||
+  hasSignature(buffer, [0x50, 0x4b, 0x07, 0x08]);
+
+const validateUploadedFileSignatures = (req, res, next) => {
+  const files = req.files || [];
+  for (const file of files) {
+    const extension = path.extname(file.originalname || "").toLowerCase();
+    const data = file.buffer;
+    let valid = false;
+    switch (extension) {
+      case ".pdf": valid = hasSignature(data, [0x25, 0x50, 0x44, 0x46, 0x2d]); break;
+      case ".png": valid = hasSignature(data, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); break;
+      case ".jpg":
+      case ".jpeg": valid = hasSignature(data, [0xff, 0xd8, 0xff]); break;
+      case ".gif": valid = hasSignature(data, [0x47, 0x49, 0x46, 0x38]); break;
+      case ".doc":
+      case ".ppt": valid = hasSignature(data, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]); break;
+      case ".docx":
+      case ".pptx":
+      case ".zip": valid = isZip(data); break;
+      case ".rar": valid = hasSignature(data, [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07]); break;
+      case ".tar": valid = data.length > 262 && data.toString("ascii", 257, 262) === "ustar"; break;
+      case ".txt":
+        // Plain text has no fixed magic value; reject binary data and invalid UTF-8 instead.
+        valid = !data.includes(0) && !Buffer.from(data.toString("utf8"), "utf8").some((byte, index) => byte !== data[index]);
+        break;
+    }
+    if (!valid) return res.status(400).json({ success: false, error: `File content does not match its ${extension || "declared"} type.` });
+  }
+  next();
 };
 
 const upload = multer({
-    storage, fileFilter, limits: {
-        fileSize: 10 * 1024 * 1024,
-        files: 10,
-    }
+  storage: multer.memoryStorage(),
+  fileFilter,
+  limits: { fileSize: 10 * 1024 * 1024, files: 10 },
 });
 
 const handleUploadError = (err, req, res, next) => {
-    if(err instanceof multer.MulterError){
-        if(err.code === "LIMIT_FILE_SIZE"){
-            return res.status(400).json({
-                success: false,
-                error: "File too large. Maximum size is 10MB",
-            });
-        }
-
-        if(err.code === "LIMIT_FILE_COUNT"){
-            return res.status(400).json({
-                success: false,
-                error: "Too many files. Maximum 10 files allowed",
-            });
-        }
-
-    }
-
-    if(err.message && err.message.toLowerCase().includes("invalid file")){
-        return res.status(400).json({
-            success: false,
-            error: err.message,
-        });
-    }
-
-    next(err);
+  if (err instanceof multer.MulterError) {
+    if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ success: false, error: "File too large. Maximum size is 10MB" });
+    if (err.code === "LIMIT_FILE_COUNT") return res.status(400).json({ success: false, error: "Too many files. Maximum 10 files allowed" });
+  }
+  if (err.message && err.message.toLowerCase().includes("invalid file")) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+  next(err);
 };
 
-module.exports = { upload, handleUploadError };
+module.exports = { upload, handleUploadError, validateUploadedFileSignatures };

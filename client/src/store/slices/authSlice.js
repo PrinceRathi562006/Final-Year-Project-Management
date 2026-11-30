@@ -69,6 +69,27 @@ export const getUser = createAsyncThunk("auth/me", async (_, thunkAPI) => {
   }
 });
 
+export const updateProfile = createAsyncThunk("auth/updateProfile", async (data, thunkAPI) => {
+  try {
+    const res = await axiosInstance.patch("/auth/profile", data);
+    toast.success(res.data.message || "Profile updated");
+    return res.data.user;
+  } catch (error) {
+    const message = error.response?.data?.message || "Could not update your profile.";
+    return thunkAPI.rejectWithValue(message);
+  }
+});
+
+export const changePassword = createAsyncThunk("auth/changePassword", async (data, thunkAPI) => {
+  try {
+    const res = await axiosInstance.put("/auth/password/change", data);
+    toast.success(res.data.message || "Password changed");
+    return res.data.user;
+  } catch (error) {
+    return thunkAPI.rejectWithValue(error.response?.data?.message || "Could not change your password.");
+  }
+});
+
 // logout user
 export const logout = createAsyncThunk("auth/logout", async (_, thunkAPI) => {
   try {
@@ -94,6 +115,9 @@ const authSlice = createSlice({
     isRequestingForToken: false,
     isCheckingAuth: true,
     error: null,
+  },
+  reducers: {
+    authSessionExpired(state) { state.authUser = null; state.isCheckingAuth = false; state.error = "Your session expired. Please sign in again."; },
   },
   extraReducers: (builder) => {
     builder
@@ -159,7 +183,10 @@ const authSlice = createSlice({
         state.isUpdatingPassword = false;
         state.error = action.payload;
       })
+      .addCase(updateProfile.fulfilled, (state, action) => { state.authUser = action.payload; })
+      .addCase(changePassword.fulfilled, (state, action) => { if (action.payload) state.authUser = action.payload; })
   },
 });
 
+export const { authSessionExpired } = authSlice.actions;
 export default authSlice.reducer;

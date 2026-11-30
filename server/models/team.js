@@ -1,0 +1,11 @@
+const mongoose = require("mongoose");
+const teamSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 100 },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  leader: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+  members: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+  invites: [{ student: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }, status: { type: String, enum: ["pending", "accepted", "declined"], default: "pending" }, createdAt: { type: Date, default: Date.now } }],
+  project: { type: mongoose.Schema.Types.ObjectId, ref: "Project", default: null },
+}, { timestamps: true });
+teamSchema.index({ members: 1 });
+module.exports = mongoose.models.Team || mongoose.model("Team", teamSchema);

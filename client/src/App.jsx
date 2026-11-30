@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
 import { lazy, Suspense, useEffect } from "react";
 
 // Auth Pages
@@ -28,12 +28,37 @@ const UploadFiles = lazy(() => import("./pages/student/UploadFiles"));
 const SupervisorPage = lazy(() => import("./pages/student/SupervisorPage"));
 const FeedbackPage = lazy(() => import("./pages/student/FeedbackPage"));
 const NotificationsPage = lazy(() => import("./pages/student/NotificationsPage"));
+const ProfilePage = lazy(() => import("./pages/student/ProfilePage"));
+const StudentMeetingsPage = lazy(() => import("./pages/student/MeetingsPage"));
+const TeacherMeetingsPage = lazy(() => import("./pages/teacher/TeacherMeetingsPage"));
+const StudentGroups = lazy(() => import("./pages/student/StudentGroups"));
+const TeacherGroups = lazy(() => import("./pages/teacher/TeacherGroups"));
+const AdminGroups = lazy(() => import("./pages/admin/AdminGroups"));
 import { useDispatch, useSelector } from "react-redux";
 import { getUser } from "./store/slices/authSlice";
 import { ToastContainer } from "react-toastify";
 import { Loader } from "lucide-react";
 import BowArrowClickEffect from "./components/BowArrowClickEffect";
 import { getAllUsers } from "./store/slices/adminSlice";
+import { authSessionExpired } from "./store/slices/authSlice";
+
+const ProtectedRoute = ({ children, allowedRoles }) => {
+  const { authUser } = useSelector((state) => state.auth);
+  if (!authUser) return <Navigate to="/login" replace />;
+  if (allowedRoles?.length && !allowedRoles.includes(authUser.role)) return <Navigate to={getDashboardPath(authUser.role)} replace />;
+  return children;
+};
+
+const SessionExpiryHandler = () => {
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onExpired = () => { dispatch(authSessionExpired()); navigate("/login", { replace: true }); };
+    window.addEventListener("auth:expired", onExpired);
+    return () => window.removeEventListener("auth:expired", onExpired);
+  }, [dispatch, navigate]);
+  return null;
+};
 
 const getDashboardPath = (role) => {
   switch (role) {
@@ -60,22 +85,6 @@ const App = () => {
     }
   }, [authUser?.role, dispatch]);
 
-  const ProtectedRoute = ({ children, allowedRoles }) => {
-    if (!authUser) {
-      return <Navigate to="/login" replace />;
-    }
-
-    if (
-      allowedRoles?.length &&
-      authUser?.role &&
-      !allowedRoles.includes(authUser.role)
-    ) {
-      return <Navigate to={getDashboardPath(authUser.role)} replace />;
-    }
-
-    return children;
-  };
-
   if (isCheckingAuth && !authUser) {
     return (
       <div className="flex items-center justify-center h-screen">
@@ -86,6 +95,7 @@ const App = () => {
 
   return (
     <BrowserRouter>
+      <SessionExpiryHandler />
       <BowArrowClickEffect />
       <Suspense fallback={<div className="route-loading" role="status" aria-live="polite"><Loader className="route-loading__icon" aria-hidden="true" /><span>Opening workspace…</span></div>}>
       <Routes>
@@ -111,6 +121,7 @@ const App = () => {
           <Route path="assign-supervisor" element={<AssignSupervisor />} />
           <Route path="deadlines" element={<DeadlinesPage />} />
           <Route path="projects" element={<ProjectsPage />} />
+          <Route path="groups" element={<AdminGroups />} />
         </Route>
 
         <Route
@@ -125,6 +136,8 @@ const App = () => {
           <Route path="requests" element={<PendingRequests />} />
           <Route path="students" element={<AssignedStudents />} />
           <Route path="files" element={<TeacherFiles />} />
+          <Route path="meetings" element={<TeacherMeetingsPage />} />
+          <Route path="groups" element={<TeacherGroups />} />
         </Route>
 
         <Route
@@ -141,6 +154,9 @@ const App = () => {
           <Route path="supervisor" element={<SupervisorPage />} />
           <Route path="feedback" element={<FeedbackPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="meetings" element={<StudentMeetingsPage />} />
+          <Route path="groups" element={<StudentGroups />} />
         </Route>
 
         <Route path="*" element={<Navigate to={authUser ? getDashboardPath(authUser.role) : "/login"} replace />} />

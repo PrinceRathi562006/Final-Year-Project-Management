@@ -15,6 +15,24 @@ export const fetchStudentNotifications = createAsyncThunk(
   },
 );
 
+export const markNotificationRead = createAsyncThunk("notification/markRead", async (id, thunkAPI) => {
+  try {
+    await axiosInstance.patch(`/notifications/${encodeURIComponent(id)}/read`);
+    return id;
+  } catch (error) {
+    return thunkAPI.rejectWithValue(error.response?.data?.message || "Could not mark notification as read.");
+  }
+});
+
+export const markAllNotificationsRead = createAsyncThunk("notification/markAllRead", async (_, thunkAPI) => {
+  try {
+    await axiosInstance.patch("/notifications/read-all");
+    return true;
+  } catch (error) {
+    return thunkAPI.rejectWithValue(error.response?.data?.message || "Could not mark notifications as read.");
+  }
+});
+
 const notificationSlice = createSlice({
   name: "notification",
   initialState: {
@@ -41,6 +59,15 @@ const notificationSlice = createSlice({
       .addCase(fetchStudentNotifications.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload || "Could not load notifications.";
+      })
+      .addCase(markNotificationRead.fulfilled, (state, action) => {
+        const wasUnread = state.list.some((item) => item._id === action.payload && !item.isRead);
+        state.list = state.list.map((item) => item._id === action.payload ? { ...item, isRead: true } : item);
+        if (wasUnread) state.unreadCount = Math.max(0, state.unreadCount - 1);
+      })
+      .addCase(markAllNotificationsRead.fulfilled, (state) => {
+        state.list = state.list.map((item) => ({ ...item, isRead: true }));
+        state.unreadCount = 0;
       });
   },
 });

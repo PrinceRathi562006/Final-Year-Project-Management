@@ -71,6 +71,7 @@ function ProposalStatus({ project, onStartNew }) {
       <h2>{project.title}</h2>
       <p className={`proposal-status__reminder${project.status === "pending" ? " is-pending" : ""}`}>{status.detail}</p>
       <div className="proposal-status__description">{project.description}</div>
+      {project.status === "rejected" && project.remarks && <div className="proposal-status__remarks"><strong>Changes requested</strong><p>{project.remarks}</p></div>}
       <div className="proposal-status__meta">
         <span><BookOpen size={14} /> Submitted {project.createdAt ? new Date(project.createdAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "recently"}</span>
         {project.supervisor?.name && <span>Guide Â· {project.supervisor.name}</span>}

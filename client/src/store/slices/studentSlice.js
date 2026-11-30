@@ -72,7 +72,10 @@ export const uploadProjectFiles = createAsyncThunk(
   async ({ projectId, files }, thunkAPI) => {
     try {
       const formData = new FormData();
-      files.forEach((file) => formData.append("files", file));
+      files.forEach(({ file, category }) => {
+        formData.append("files", file);
+        formData.append("categories", category || "other");
+      });
       const response = await axiosInstance.post(
         `/student/upload/${projectId}`,
         formData,

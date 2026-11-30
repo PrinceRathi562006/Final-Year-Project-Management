@@ -8,6 +8,7 @@ import projectReducer from "./slices/projectSlice";
 import requestReducer from "./slices/requestSlice";
 import studentReducer from "./slices/studentSlice";
 import teacherReducer from "./slices/teacherSlice";
+import meetingReducer from "./slices/meetingSlice";
 
 export const store = configureStore({
   reducer: {
@@ -20,5 +21,6 @@ export const store = configureStore({
     request: requestReducer,
     student: studentReducer,
     teacher: teacherReducer,
+    meeting: meetingReducer,
   },
 });

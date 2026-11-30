@@ -5,9 +5,12 @@ const requestService = require("../services/requestServices");
 const userService = require("../services/userServices");
 const notificationService = require("../services/notificationServices");
 const Project = require("../models/project");
+const MeetingRequest = require("../models/meetingRequest");
+const { sendProjectEmail } = require("../services/projectEmailService");
 const User = require("../models/User");
 const fs = require("fs");
 const path = require("path");
+const { streamCloudFile } = require("../utils/fileDelivery.js");
 
 const resolveTeacherFilePath = (storedPath, projectId) => {
   const uploadsRoot = path.resolve(__dirname, "../uploads");
@@ -68,7 +71,7 @@ const getRequestHistory = asyncHandler(async (req, res) => {
 
 const getAssignedStudents = asyncHandler(async (req, res) => {
   const students = await User.find({ role: "Student", supervisor: req.user._id })
-    .select("name email department createdAt")
+    .select("name email department createdAt rollNo team")
     .sort({ name: 1 })
     .lean();
   const studentIds = students.map((student) => student._id);
@@ -106,6 +109,62 @@ const getAssignedStudents = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: { students: roster, total: roster.length } });
 });
 
+const addProjectFeedback = asyncHandler(async (req, res, next) => {
+  const { projectId } = req.params;
+  const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
+  const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
+  const type = ["positive", "negative", "general"].includes(req.body.type) ? req.body.type : "general";
+  if (!mongoose.isValidObjectId(projectId)) return next(new ErrorHandler("Please provide a valid project ID", 400));
+  if (!title || title.length > 120 || !message || message.length > 1000) {
+    return next(new ErrorHandler("Feedback needs a title (1–120 characters) and message (1–1000 characters)", 400));
+  }
+  const project = await Project.findById(projectId);
+  if (!project) return next(new ErrorHandler("Project not found", 404));
+  let assignedStudent = await User.findOne({ _id: { $in: [project.student, ...(project.teamMembers || [])] }, role: "Student", supervisor: req.user._id }).select("_id name email");
+  if (!assignedStudent && String(project.supervisor || "") === String(req.user._id)) {
+    assignedStudent = await User.findById(project.student).select("_id name email");
+  }
+  if (!assignedStudent) return next(new ErrorHandler("You can only leave feedback for your assigned students", 403));
+  project.feedback.push({ supervisorId: req.user._id, type, title, message });
+  await project.save();
+  const feedback = project.feedback[project.feedback.length - 1];
+  await feedback.populate("supervisorId", "name email");
+  const feedbackStudents = project.teamMembers?.length
+    ? await User.find({ _id: { $in: project.teamMembers }, role: "Student" }).select("_id name email")
+    : [assignedStudent];
+  await Promise.all(feedbackStudents.map(async (student) => {
+    try { await notificationService.notifyUser(student._id, `Your supervisor left feedback on '${project.title}': ${title}`, "feedback", "/student/feedback", "medium"); }
+    catch (error) { console.error("Project feedback notification failed:", error.message); }
+    sendProjectEmail(student, `New supervisor feedback on ${project.title}`, `${title}\n\n${message}`, "/student/feedback")
+      .catch((emailError) => console.error("Project feedback email failed:", emailError.message));
+  }));
+  res.status(201).json({ success: true, data: { feedback }, message: "Feedback shared with the student" });
+});
+
+const getTeacherMeetings = asyncHandler(async (req, res) => {
+  const meetings = await MeetingRequest.find({ supervisor: req.user._id }).populate("student", "name email department").populate("project", "title").sort({ status: 1, requestedAt: 1 }).lean();
+  res.status(200).json({ success: true, data: { meetings } });
+});
+
+const respondToMeeting = asyncHandler(async (req, res, next) => {
+  const { meetingId } = req.params;
+  const { action } = req.body;
+  const responseMessage = typeof req.body.responseMessage === "string" ? req.body.responseMessage.trim() : "";
+  if (!mongoose.isValidObjectId(meetingId)) return next(new ErrorHandler("Invalid meeting request", 400));
+  if (!["accepted", "rejected"].includes(action)) return next(new ErrorHandler("Choose accept or decline", 400));
+  if (responseMessage.length > 500) return next(new ErrorHandler("Response note cannot exceed 500 characters", 400));
+  const request = await MeetingRequest.findOneAndUpdate(
+    { _id: meetingId, supervisor: req.user._id, status: "pending" },
+    { $set: { status: action, responseMessage, respondedAt: new Date() } },
+    { new: true, runValidators: true },
+  ).populate("student", "name email").populate("project", "title");
+  if (!request) return next(new ErrorHandler("Meeting request not found or already answered", 404));
+  try {
+    await notificationService.notifyUser(request.student._id, `${req.user.name} ${action === "accepted" ? "accepted" : "declined"} your meeting request for ${new Date(request.requestedAt).toLocaleString()}.${responseMessage ? ` ${responseMessage}` : ""}`, "meeting", "/student/meetings", "medium");
+  } catch (error) { console.error("Meeting response notification failed:", error.message); }
+  res.status(200).json({ success: true, data: { meeting: request }, message: `Meeting request ${action}` });
+});
+
 const updateAssignedProjectDeadline = asyncHandler(async (req, res, next) => {
   const { projectId } = req.params;
   const { deadline } = req.body;
@@ -115,7 +174,7 @@ const updateAssignedProjectDeadline = asyncHandler(async (req, res, next) => {
   if (!["pending", "approved"].includes(project.status)) {
     return next(new ErrorHandler("Deadlines can only be set for pending or approved projects", 400));
   }
-  const assignedStudent = await User.exists({ _id: project.student, role: "Student", supervisor: req.user._id });
+  const assignedStudent = String(project.supervisor || "") === String(req.user._id) || await User.exists({ _id: { $in: [project.student, ...(project.teamMembers || [])] }, role: "Student", supervisor: req.user._id });
   if (!assignedStudent) return next(new ErrorHandler("You can only update deadlines for your assigned students", 403));
   if (deadline === null || deadline === "") project.deadline = undefined;
   else {
@@ -131,11 +190,12 @@ const updateAssignedProjectDeadline = asyncHandler(async (req, res, next) => {
 const getAssignedFiles = asyncHandler(async (req, res) => {
   const students = await User.find({ role: "Student", supervisor: req.user._id }).select("_id").lean();
   const studentIds = students.map((student) => student._id);
-  const projects = studentIds.length ? await Project.find({ student: { $in: studentIds } })
-    .select("student title files")
+  const projects = await Project.find({ $or: [{ student: { $in: studentIds } }, { teamMembers: { $in: studentIds } }, { team: { $ne: null }, supervisor: req.user._id }] })
+    .select("student teamMembers title files")
     .populate("student", "name email department")
+    .populate("files.uploadedBy", "name rollNo")
     .sort({ updatedAt: -1 })
-    .lean() : [];
+    .lean();
   const files = projects.flatMap((project) => (project.files || []).map((file) => ({
     _id: file._id,
     originalName: file.originalName || "Project file",
@@ -143,6 +203,9 @@ const getAssignedFiles = asyncHandler(async (req, res) => {
     uploadedAt: file.uploadedAt || null,
     projectId: project._id,
     projectTitle: project.title,
+    category: file.category || "other",
+    version: file.version || 1,
+    uploadedBy: file.uploadedBy ? { name: file.uploadedBy.name, rollNo: file.uploadedBy.rollNo } : null,
     student: project.student ? { _id: project.student._id, name: project.student.name, email: project.student.email, department: project.student.department } : null,
   })));
   files.sort((a, b) => new Date(b.uploadedAt || 0) - new Date(a.uploadedAt || 0));
@@ -154,12 +217,13 @@ const getAssignedFileResource = async (req) => {
   if (!mongoose.isValidObjectId(projectId) || !mongoose.isValidObjectId(fileId)) {
     throw new ErrorHandler("Invalid project or file ID", 400);
   }
-  const project = await Project.findById(projectId).select("student files").lean();
+  const project = await Project.findById(projectId).select("student teamMembers supervisor files").lean();
   if (!project) throw new ErrorHandler("Project not found", 404);
-  const assignedStudent = await User.exists({ _id: project.student, role: "Student", supervisor: req.user._id });
+  const assignedStudent = String(project.supervisor || "") === String(req.user._id) || await User.exists({ _id: { $in: [project.student, ...(project.teamMembers || [])] }, role: "Student", supervisor: req.user._id });
   if (!assignedStudent) throw new ErrorHandler("You can only access files from your assigned students", 403);
   const file = (project.files || []).find((item) => String(item._id) === fileId);
   if (!file) throw new ErrorHandler("Project file not found", 404);
+  if (file.storageProvider === "cloudinary" || /^https:\/\//i.test(file.fileUrl)) return { file, filePath: null };
   const filePath = resolveTeacherFilePath(file.fileUrl, projectId);
   if (!filePath) throw new ErrorHandler("Invalid project file location", 400);
   try {
@@ -176,6 +240,11 @@ const safeDownloadName = (file) => path.basename(String(file.originalName || "pr
 const downloadAssignedFile = asyncHandler(async (req, res) => {
   const { file, filePath } = await getAssignedFileResource(req);
   const downloadName = safeDownloadName(file);
+  if (!filePath) {
+    try { await streamCloudFile(res, { ...file, originalName: downloadName }, "attachment"); }
+    catch { throw new ErrorHandler("The stored project file is unavailable", 404); }
+    return;
+  }
   return res.download(filePath, downloadName);
 });
 
@@ -190,12 +259,15 @@ const viewAssignedFile = asyncHandler(async (req, res, next) => {
     ".gif": "image/gif",
     ".webp": "image/webp",
     ".bmp": "image/bmp",
-    ".txt": "text/plain; charset=utf-8",
-    ".csv": "text/csv; charset=utf-8",
   };
   const contentType = previewTypes[extension];
   if (!contentType) return next(new ErrorHandler("Inline preview is not available for this format. Download the file to open it.", 415));
   const downloadName = safeDownloadName(file);
+  if (!filePath) {
+    try { await streamCloudFile(res, { ...file, fileType: contentType, originalName: downloadName }, "inline"); }
+    catch { return next(new ErrorHandler("The stored project file is unavailable", 404)); }
+    return;
+  }
   res.type(contentType);
   res.set("Content-Disposition", `inline; filename="${downloadName}"`);
   res.set("X-Content-Type-Options", "nosniff");
@@ -241,4 +313,4 @@ const respondToRequest = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: { request }, message: `Request ${action}ed successfully` });
 });
 
-module.exports = { getDashboard, getAssignedStudents, updateAssignedProjectDeadline, getAssignedFiles, downloadAssignedFile, viewAssignedFile, getPendingRequests, getRequestHistory, respondToRequest };
+module.exports = { getDashboard, getAssignedStudents, updateAssignedProjectDeadline, addProjectFeedback, getTeacherMeetings, respondToMeeting, getAssignedFiles, downloadAssignedFile, viewAssignedFile, getPendingRequests, getRequestHistory, respondToRequest };

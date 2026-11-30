@@ -22,6 +22,8 @@ const ProjectsPage = () => {
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState(null);
   const [deadlineDraft, setDeadlineDraft] = useState("");
+  const [rejectingId, setRejectingId] = useState(null);
+  const [rejectionRemarks, setRejectionRemarks] = useState("");
 
   useEffect(() => { dispatch(getAllProjects()); }, [dispatch]);
 
@@ -35,10 +37,12 @@ const ProjectsPage = () => {
   }, [projects, query, status]);
   const counts = useMemo(() => projects.reduce((result, project) => { const key = project.status || "pending"; result[key] = (result[key] || 0) + 1; return result; }, {}), [projects]);
 
-  const changeStatus = async (project, nextStatus) => {
+  const changeStatus = async (project, nextStatus, remarks = "") => {
     try {
-      await dispatch(updateProjectStatus({ id: project._id, status: nextStatus })).unwrap();
-      setSelected((current) => current?._id === project._id ? null : current);
+      const updated = await dispatch(updateProjectStatus({ id: project._id, status: nextStatus, remarks })).unwrap();
+      setSelected(updated);
+      setRejectingId(null);
+      setRejectionRemarks("");
     } catch { /* The thunk displays the server error and preserves the current project. */ }
   };
 
@@ -79,7 +83,8 @@ const ProjectsPage = () => {
             {selected?._id === project._id && <div className="ar-project-detail"><div className="ar-project-facts"><span><small>Supervisor</small><strong>{personName(project.supervisor)}</strong></span><span><small>Submitted</small><strong>{dateLabel(project.createdAt)}</strong></span><span><small>Files</small><strong>{project.files?.length || 0}</strong></span></div><p>{project.description || "No project description was provided."}</p>
               {!!project.files?.length && <div className="ar-files"><h3>Project files</h3>{project.files.map((file, fileIndex) => <a key={`${file.fileUrl}-${fileIndex}`} href={file.fileUrl} target="_blank" rel="noreferrer"><span>{file.originalName || `Project file ${fileIndex + 1}`}</span><ExternalLink size={14} aria-label="Open file" /></a>)}</div>}
               { ["pending", "approved"].includes(project.status) && <form className="ar-project-deadline" onSubmit={(event) => saveDeadline(event, project)}><label><CalendarDays size={15} /><span>Project deadline</span><input name="deadline" type="datetime-local" value={selected?._id === project._id ? deadlineDraft : dateTimeInput(project.deadline)} onChange={(event) => setDeadlineDraft(event.target.value)} required /></label><button className="ar-button ar-button--good" type="submit" disabled={updatingId === project._id}>{updatingId === project._id ? <LoaderCircle size={14} className="ar-spin" /> : <Check size={14} />}{project.deadline ? "Save deadline" : "Set deadline"}</button></form>}
-              <div className="ar-actions"><span className="ar-action-note">Update proposal status</span>{project.status !== "approved" && <button className="ar-button ar-button--good" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "approved")}><Check size={15} /> Approve</button>}{project.status !== "rejected" && <button className="ar-button ar-button--danger" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "rejected")}><X size={15} /> Reject</button>}{project.status !== "completed" && project.status === "approved" && <button className="ar-button ar-button--quiet" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "completed")}><Check size={15} /> Mark complete</button>}{updatingId === project._id && <LoaderCircle size={17} className="ar-spin" aria-label="Saving status" />}</div>
+              {rejectingId === project._id && <form className="ar-rejection-form" onSubmit={(event) => { event.preventDefault(); changeStatus(project, "rejected", rejectionRemarks); }}><label htmlFor={`remarks-${project._id}`}>Reason for requesting changes</label><textarea id={`remarks-${project._id}`} value={rejectionRemarks} onChange={(event) => setRejectionRemarks(event.target.value)} maxLength={750} rows={3} placeholder="Tell the student what to revise…" required /><div><button className="ar-button ar-button--danger" type="submit" disabled={updatingId === project._id || !rejectionRemarks.trim()}>{updatingId === project._id ? <LoaderCircle size={14} className="ar-spin" /> : <X size={14} />} Send revision request</button><button className="ar-button ar-button--quiet" type="button" onClick={() => { setRejectingId(null); setRejectionRemarks(""); }}>Cancel</button></div></form>}
+              <div className="ar-actions"><span className="ar-action-note">Update proposal status</span>{project.status !== "approved" && <button className="ar-button ar-button--good" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "approved")}><Check size={15} /> Approve</button>}{project.status !== "rejected" && <button className="ar-button ar-button--danger" type="button" disabled={updatingId === project._id} onClick={() => { setRejectingId(project._id); setRejectionRemarks(""); }}><X size={15} /> Reject</button>}{project.status !== "completed" && project.status === "approved" && <button className="ar-button ar-button--quiet" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "completed")}><Check size={15} /> Mark complete</button>}{updatingId === project._id && <LoaderCircle size={17} className="ar-spin" aria-label="Saving status" />}</div>
             </div>}
           </article>)}</div> : <div className="ar-state"><FolderKanban size={25} /><strong>{projects.length ? "No matching projects" : "No projects submitted yet"}</strong><span>{projects.length ? "Change your search or status filter." : "Student proposals will appear here when submitted."}</span>{(query || status !== "all") && <button className="ar-button ar-button--quiet" type="button" onClick={() => { setQuery(""); setStatus("all"); }}>Clear filters</button>}</div>}
         </section>
