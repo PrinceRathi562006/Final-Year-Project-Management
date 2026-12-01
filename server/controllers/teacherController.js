@@ -142,8 +142,9 @@ const addProjectFeedback = asyncHandler(async (req, res, next) => {
   project.feedback.push({ supervisorId: req.user._id, type, title, message });
   project.activity.push({ actor: req.user._id, action: "Feedback added", details: title });
   await project.save();
-  const feedback = project.feedback[project.feedback.length - 1];
-  await feedback.populate("supervisorId", "name email");
+  const feedbackId = project.feedback[project.feedback.length - 1]._id;
+  await project.populate("feedback.supervisorId", "name email");
+  const feedback = project.feedback.id(feedbackId);
   const feedbackStudents = project.teamMembers?.length
     ? await User.find({ _id: { $in: project.teamMembers }, role: "Student" }).select("_id name email")
     : [assignedStudent];

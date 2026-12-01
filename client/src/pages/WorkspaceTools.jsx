@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { axiosInstance } from "../lib/axios";
 
 const WorkspaceTools = ({ userRole }) => {
@@ -61,10 +61,10 @@ const WorkspaceTools = ({ userRole }) => {
       );
     }
   };
-  // Load once per role; search/filter submissions refresh the data explicitly.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const loadRef = useRef(load);
+  loadRef.current = load;
   useEffect(() => {
-    load();
+    loadRef.current();
   }, [userRole]);
   const createAnnouncement = async (event) => {
     event.preventDefault();
