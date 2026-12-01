@@ -34,6 +34,7 @@ const TeacherMeetingsPage = lazy(() => import("./pages/teacher/TeacherMeetingsPa
 const StudentGroups = lazy(() => import("./pages/student/StudentGroups"));
 const TeacherGroups = lazy(() => import("./pages/teacher/TeacherGroups"));
 const AdminGroups = lazy(() => import("./pages/admin/AdminGroups"));
+const WorkspaceTools = lazy(() => import("./pages/WorkspaceTools"));
 import { useDispatch, useSelector } from "react-redux";
 import { getUser } from "./store/slices/authSlice";
 import { ToastContainer } from "react-toastify";
@@ -43,7 +44,8 @@ import { getAllUsers } from "./store/slices/adminSlice";
 import { authSessionExpired } from "./store/slices/authSlice";
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
-  const { authUser } = useSelector((state) => state.auth);
+  const { authUser, isCheckingAuth } = useSelector((state) => state.auth);
+  if (isCheckingAuth) return <div className="flex items-center justify-center h-screen" role="status">Checking session…</div>;
   if (!authUser) return <Navigate to="/login" replace />;
   if (allowedRoles?.length && !allowedRoles.includes(authUser.role)) return <Navigate to={getDashboardPath(authUser.role)} replace />;
   return children;
@@ -122,6 +124,7 @@ const App = () => {
           <Route path="deadlines" element={<DeadlinesPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="groups" element={<AdminGroups />} />
+          <Route path="workspace" element={<WorkspaceTools userRole="Admin" />} />
         </Route>
 
         <Route
@@ -138,6 +141,7 @@ const App = () => {
           <Route path="files" element={<TeacherFiles />} />
           <Route path="meetings" element={<TeacherMeetingsPage />} />
           <Route path="groups" element={<TeacherGroups />} />
+          <Route path="workspace" element={<WorkspaceTools userRole="Teacher" />} />
         </Route>
 
         <Route
@@ -157,6 +161,7 @@ const App = () => {
           <Route path="profile" element={<ProfilePage />} />
           <Route path="meetings" element={<StudentMeetingsPage />} />
           <Route path="groups" element={<StudentGroups />} />
+          <Route path="workspace" element={<WorkspaceTools userRole="Student" />} />
         </Route>
 
         <Route path="*" element={<Navigate to={authUser ? getDashboardPath(authUser.role) : "/login"} replace />} />

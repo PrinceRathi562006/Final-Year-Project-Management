@@ -7,6 +7,16 @@ const Project = require("../models/project");
 const Notification = require("../models/notification");
 const { sendProjectEmail } = require("../services/projectEmailService");
 
+const runTransaction = async (work) => {
+  const session = await mongoose.startSession();
+  let result;
+  try {
+    await session.withTransaction(async () => { result = await work(session); });
+    return result;
+  }
+  finally { await session.endSession(); }
+};
+
 const teamDetails = (query) => query
   .populate({ path: "members", select: "name email rollNo department supervisor", populate: { path: "supervisor", select: "name email department" } })
   .populate("leader", "name email rollNo")
@@ -14,6 +24,13 @@ const teamDetails = (query) => query
   .populate("invites.student", "name email rollNo")
   .populate("reviewedBy", "name email")
   .populate({ path: "project", populate: [{ path: "supervisor", select: "name email" }, { path: "student", select: "name email rollNo" }, { path: "teamMembers", select: "name email rollNo" }] });
+
+const canManageTeam = async (team, user) => {
+  if (user.role === "Admin" || String(team.createdBy) === String(user._id)) return true;
+  if (user.role !== "Teacher") return false;
+  return Boolean(await User.exists({ _id: { $in: team.members }, supervisor: user._id }) ||
+    (team.project && await Project.exists({ _id: team.project, supervisor: user._id })));
+};
 
 const listTeams = asyncHandler(async (req, res) => {
   const query = {};
@@ -39,13 +56,17 @@ const createTeam = asyncHandler(async (req, res, next) => {
   if (Boolean(title) !== Boolean(description) || title.length > 200 || description.length > 2000) return next(new ErrorHandler("Enter both a project title and description, within the character limits", 400));
   const supervisorId = req.body.supervisorId || null;
   if (title && supervisorId && !(await User.exists({ _id: supervisorId, role: "Teacher" }))) return next(new ErrorHandler("Select a valid supervisor", 400));
-  const team = await Team.create({ name, createdBy: req.user._id, leader: req.user._id, members: [req.user._id], status: "pending" });
-  await User.findByIdAndUpdate(req.user._id, { team: team._id });
-  if (title) {
-    const project = await Project.create({ student: req.user._id, team: team._id, teamMembers: [req.user._id], supervisor: supervisorId, title, description, status: "pending" });
-    team.project = project._id;
-    await team.save();
-  }
+  const team = await runTransaction(async (session) => {
+    const [createdTeam] = await Team.create([{ name, createdBy: req.user._id, leader: req.user._id, members: [req.user._id], status: "pending" }], { session });
+    const claimed = await User.findOneAndUpdate({ _id: req.user._id, role: "Student", team: null }, { $set: { team: createdTeam._id } }, { new: true, session });
+    if (!claimed) throw new ErrorHandler("Leave your current team before creating another", 409);
+    if (title) {
+      const [project] = await Project.create([{ student: req.user._id, team: createdTeam._id, teamMembers: [req.user._id], supervisor: supervisorId, title, description, status: "pending" }], { session });
+      createdTeam.project = project._id;
+      await createdTeam.save({ session });
+    }
+    return createdTeam;
+  });
   res.status(201).json({ success: true, data: { team: await teamDetails(Team.findById(team._id)) } });
 });
 
@@ -53,7 +74,7 @@ const inviteStudent = asyncHandler(async (req, res, next) => {
   const team = await Team.findById(req.params.id);
   if (!team) return next(new ErrorHandler("Group not found", 404));
   if ((team.status || "approved") !== "approved") return next(new ErrorHandler("This group needs approval before inviting members", 409));
-  if (String(team.createdBy) !== String(req.user._id) && req.user.role !== "Admin") return next(new ErrorHandler("Only the group creator can invite members", 403));
+  if (!(await canManageTeam(team, req.user))) return next(new ErrorHandler("You can only invite members to a group you created or supervise", 403));
   const rollNo = typeof req.body.rollNo === "string" ? req.body.rollNo.trim().toUpperCase() : "";
   const student = await User.findOne({ rollNo, role: "Student" });
   if (!student) return next(new ErrorHandler("No student found with that roll number", 404));
@@ -72,27 +93,32 @@ const respondInvite = asyncHandler(async (req, res, next) => {
   const team = await Team.findOne({ _id: req.params.id, "invites.student": req.user._id, "invites.status": "pending" });
   if (!team) return next(new ErrorHandler("Pending invitation not found", 404));
   if ((team.status || "approved") !== "approved") return next(new ErrorHandler("This group is not approved yet", 409));
-  const invite = team.invites.find((item) => String(item.student) === String(req.user._id) && item.status === "pending");
-  invite.status = action === "accept" ? "accepted" : "declined";
-  if (action === "accept") team.members.addToSet(req.user._id);
-  await team.save();
-  if (action === "accept") {
-    await User.findByIdAndUpdate(req.user._id, { team: team._id });
-    if (team.project) await Project.findByIdAndUpdate(team.project, { $addToSet: { teamMembers: req.user._id } });
-  }
+  await runTransaction(async (session) => {
+    const currentTeam = await Team.findOne({ _id: team._id, "invites.student": req.user._id, "invites.status": "pending" }).session(session);
+    if (!currentTeam) throw new ErrorHandler("Pending invitation not found", 404);
+    const invite = currentTeam.invites.find((item) => String(item.student) === String(req.user._id) && item.status === "pending");
+    invite.status = action === "accept" ? "accepted" : "declined";
+    if (action === "accept") {
+      currentTeam.members.addToSet(req.user._id);
+      const claimed = await User.findOneAndUpdate({ _id: req.user._id, role: "Student", team: null }, { $set: { team: currentTeam._id } }, { new: true, session });
+      if (!claimed) throw new ErrorHandler("Leave your current group before accepting another invitation", 409);
+      if (currentTeam.project) await Project.updateOne({ _id: currentTeam.project }, { $addToSet: { teamMembers: req.user._id } }, { session });
+    }
+    await currentTeam.save({ session });
+  });
   res.json({ success: true, data: { team: await teamDetails(Team.findById(team._id)) }, message: action === "accept" ? "You joined the group" : "Invitation declined" });
 });
 
 const updateLeader = asyncHandler(async (req, res, next) => {
   const team = await Team.findById(req.params.id);
   if (!team) return next(new ErrorHandler("Group not found", 404));
-  if (String(team.createdBy) !== String(req.user._id) && req.user.role !== "Admin") return next(new ErrorHandler("Only the creator can select the team leader", 403));
+  if (!(await canManageTeam(team, req.user))) return next(new ErrorHandler("You can only update a group you created or supervise", 403));
   if (!team.members.some((id) => String(id) === String(req.body.leaderId))) return next(new ErrorHandler("Leader must be an active group member", 400));
   team.leader = req.body.leaderId;
-  if (team.project) {
-    await Project.updateOne({ _id: team.project }, { $set: { student: req.body.leaderId, teamMembers: team.members } });
-  }
-  await team.save();
+  await runTransaction(async (session) => {
+    if (team.project) await Project.updateOne({ _id: team.project }, { $set: { student: req.body.leaderId, teamMembers: team.members } }, { session });
+    await team.save({ session });
+  });
   res.json({ success: true, data: { team: await teamDetails(Team.findById(team._id)) } });
 });
 
@@ -104,22 +130,27 @@ const submitTeamProposal = asyncHandler(async (req, res, next) => {
   if ((team.status || "approved") !== "approved") return next(new ErrorHandler("The group needs approval before submitting its proposal", 409));
   if (String(team.leader) !== String(req.user._id)) return next(new ErrorHandler("Only the selected team leader can submit its proposal", 403));
   if (!title || title.length > 200 || !description || description.length > 2000) return next(new ErrorHandler("Provide a valid project title and description", 400));
-  let project = team.project ? await Project.findById(team.project) : null;
-  if (project && project.status !== "rejected") return next(new ErrorHandler("This group already has an active project", 409));
-  if (!project) project = new Project({ student: team.leader, team: team._id, teamMembers: team.members });
-  project.student = team.leader;
-  project.team = team._id;
-  project.teamMembers = team.members;
-  project.title = title;
-  project.description = description;
-  project.status = "pending";
-  project.remarks = "";
   const members = await User.find({ _id: { $in: team.members } }).select("supervisor").lean();
   const supervisors = [...new Set(members.map((member) => String(member.supervisor || "")).filter(Boolean))];
-  project.supervisor = supervisors.length === 1 ? supervisors[0] : null;
-  await project.save();
-  team.project = project._id;
-  await team.save();
+  await runTransaction(async (session) => {
+    const currentTeam = await Team.findById(team._id).session(session);
+    if (!currentTeam) throw new ErrorHandler("Group not found", 404);
+    let project = currentTeam.project ? await Project.findById(currentTeam.project).session(session) : null;
+    if (project && project.status !== "rejected") throw new ErrorHandler("This group already has an active project", 409);
+    if (!project) project = new Project({ student: currentTeam.leader, team: currentTeam._id, teamMembers: currentTeam.members });
+    project.student = currentTeam.leader;
+    project.team = currentTeam._id;
+    project.teamMembers = currentTeam.members;
+    project.title = title;
+    project.description = description;
+    project.status = "pending";
+    project.remarks = "";
+    project.supervisor = supervisors.length === 1 ? supervisors[0] : null;
+    project.activity.push({ actor: req.user._id, action: "Group proposal submitted", details: title });
+    await project.save({ session });
+    currentTeam.project = project._id;
+    await currentTeam.save({ session });
+  });
   res.status(201).json({ success: true, data: { team: await teamDetails(Team.findById(team._id)) }, message: "Group proposal submitted for review" });
 });
 
@@ -139,13 +170,17 @@ const adminCreateTeam = asyncHandler(async (req, res, next) => {
   if (title && req.body.deadline && Number.isNaN(new Date(req.body.deadline).getTime())) return next(new ErrorHandler("Select a valid deadline", 400));
   const leaderId = req.body.leaderId || ids[0];
   if (!ids.includes(String(leaderId))) return next(new ErrorHandler("The leader must be one of the selected students", 400));
-  const team = await Team.create({ name, createdBy: req.user._id, members: ids, leader: leaderId });
-  await User.updateMany({ _id: { $in: ids } }, { team: team._id });
-  if (title) {
-    const project = await Project.create({ student: leaderId, team: team._id, teamMembers: ids, supervisor: supervisorId, title, description, status: "pending", ...(req.body.deadline ? { deadline: new Date(req.body.deadline) } : {}) });
-    team.project = project._id;
-    await team.save();
-  }
+  const team = await runTransaction(async (session) => {
+    const [createdTeam] = await Team.create([{ name, createdBy: req.user._id, members: ids, leader: leaderId }], { session });
+    const claimed = await User.updateMany({ _id: { $in: ids }, role: "Student", team: null }, { $set: { team: createdTeam._id } }, { session });
+    if (claimed.modifiedCount !== ids.length) throw new ErrorHandler("Every selected student must exist and be available", 409);
+    if (title) {
+      const [project] = await Project.create([{ student: leaderId, team: createdTeam._id, teamMembers: ids, supervisor: supervisorId, title, description, status: "pending", ...(req.body.deadline ? { deadline: new Date(req.body.deadline) } : {}) }], { session });
+      createdTeam.project = project._id;
+      await createdTeam.save({ session });
+    }
+    return createdTeam;
+  });
   res.status(201).json({ success: true, data: { team: await teamDetails(Team.findById(team._id)) } });
 });
 
@@ -190,11 +225,13 @@ const adminUpdateTeam = asyncHandler(async (req, res, next) => {
       project.remarks = req.body.status === "rejected" ? remarks : "";
     }
     if (req.body.deadline !== undefined) project.deadline = req.body.deadline ? new Date(req.body.deadline) : undefined;
-    await project.save();
     updatedProject = project;
     team.project = project._id;
   }
-  await team.save();
+  await runTransaction(async (session) => {
+    if (updatedProject) await updatedProject.save({ session });
+    await team.save({ session });
+  });
   if (updatedProject && (!previousStatus || previousStatus !== updatedProject.status)) {
     const students = await User.find({ _id: { $in: team.members }, role: "Student" }).select("_id name email");
     const message = updatedProject.status === "rejected"
@@ -218,6 +255,7 @@ const reviewTeamProject = asyncHandler(async (req, res, next) => {
   if (req.user.role === "Teacher" && String(project.supervisor || "") !== String(req.user._id) && !(await User.exists({ _id: { $in: [project.student._id, ...(project.teamMembers || []).map((member) => member._id)] }, supervisor: req.user._id }))) return next(new ErrorHandler("This group is not assigned to you", 403));
   project.status = status;
   project.remarks = status === "rejected" ? remarks : "";
+  project.activity.push({ actor: req.user._id, action: "Group project reviewed", details: `Status set to ${status}${remarks ? `: ${remarks}` : ""}` });
   await project.save();
   const students = project.teamMembers.length ? project.teamMembers : [project.student];
   const message = status === "rejected" ? project.title + " needs changes: " + remarks : project.title + " was " + status + ".";

@@ -11,25 +11,23 @@ const userServices = require("../services/userServices");
 // Register User
 
 const registerUser = asyncHandler(async (req, res, next)=>{
-    const { name, email, password, role } = req.body;
-
-    if(!name || !email || !password){
-        return next(new ErrorHandler("Please provide all required fields", 400));
+    const { name, email, password, role, department, rollNo, maxStudents, experties } = req.body;
+    if (!name || !email || !password || !["Student", "Teacher"].includes(role)) {
+        return next(new ErrorHandler("Provide name, email, password and a Student or Teacher role", 400));
     }
-    if (role && role !== "Student") {
-        return next(new ErrorHandler("This endpoint can only create students", 400));
+    const normalizedEmail = String(email).trim().toLowerCase();
+    if (role === "Student" && (!department || !rollNo)) return next(new ErrorHandler("Students need a department and roll number", 400));
+    const normalizedExperties = Array.isArray(experties) ? experties.map((item) => String(item).trim()).filter(Boolean) : String(experties || "").split(",").map((item) => item.trim()).filter(Boolean);
+    if (role === "Teacher" && (!department || !normalizedExperties.length || !Number.isInteger(Number(maxStudents)) || Number(maxStudents) < 1)) {
+        return next(new ErrorHandler("Teachers need a department, expertise and a positive student capacity", 400));
     }
-
-    let user = await User.findOne({ email });
-
-    if(user){
-        return next(new ErrorHandler("User already exists", 400));
-    }
-
-    user = new User({ name, email, password, role: "Student" });
-    await user.save();
-
-    generateToken(user, 201, "User Registered successfully", res, req);
+    const user = await userServices.createUser({
+        name, email: normalizedEmail, password, role, department,
+        ...(role === "Student" ? { rollNo: String(rollNo).trim().toUpperCase() } : { maxStudents: Number(maxStudents), experties: normalizedExperties }),
+    });
+    const safeUser = user.toObject();
+    delete safeUser.password;
+    res.status(201).json({ success: true, user: safeUser, message: `${role} account created successfully` });
 });
 
 const login = asyncHandler(async (req, res, next) => {

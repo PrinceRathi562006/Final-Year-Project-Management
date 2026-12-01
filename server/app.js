@@ -9,6 +9,7 @@ const adminRouter = require('./router/adminRoutes.js')
 const studentRouter = require('./router/studentRoutes.js')
 const teacherRouter = require('./router/teacherRoutes.js')
 const notificationRouter = require('./router/notificationRoutes.js')
+const workspaceRouter = require('./router/workspaceRoutes.js')
 
 const app = express();
 app.set("trust proxy", 1);
@@ -20,6 +21,14 @@ const allowedOrigins = new Set([
     "https://final-year-project-management-gamma.vercel.app",
     ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL.replace(/\/$/, "")] : []),
 ]);
+
+app.use((req, res, next) => {
+    const origin = req.headers.origin?.replace(/\/$/, "");
+    if (origin && !allowedOrigins.has(origin) && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+        return res.status(403).json({ success: false, message: "Request origin is not allowed" });
+    }
+    next();
+});
 
 app.use(
     cors({
@@ -36,14 +45,23 @@ app.use(
 );
 
 app.use(cookieParser());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+
+app.use((req, res, next) => {
+    const startedAt = Date.now();
+    res.on("finish", () => console.info(`${req.method} ${req.path} ${res.statusCode} ${Date.now() - startedAt}ms`));
+    next();
+});
+
+app.get("/health", (_req, res) => res.status(200).json({ success: true, status: "ok" }));
 
 app.use(("/api/v1/auth"), authRouter);
 app.use(("/api/v1/admin"), adminRouter);
 app.use(("/api/v1/student"), studentRouter);
 app.use(("/api/v1/teacher"), teacherRouter);
 app.use(("/api/v1/notifications"), notificationRouter);
+app.use('/api/v1/workspace', workspaceRouter);
 
 // use in last
 app.use(errorMiddleware);

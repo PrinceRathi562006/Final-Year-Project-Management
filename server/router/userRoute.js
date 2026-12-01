@@ -10,7 +10,6 @@ const {
     changePassword,
     deleteUser
 } = require('../controllers/authController.js');
-const multer = require('multer');
 const {isAuthenticated, isAuthorized} = require('../middlewares/authMiddleware.js');
 const { rateLimit } = require('express-rate-limit');
 

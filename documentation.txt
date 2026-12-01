@@ -1,14 +1,6 @@
-Libraries used in Backend ->
+ProjectHub technology overview
 
-1. bcrypt -> password hash
-2. cloudinary -> not used
-3. cookie-parser 
-4. cors -> to connect to servers frontend and backend.
-5. dotenv 
-6. express 
-7. express-fileupload 
-8. express-rate-limit -> limit requests like clicking a button again and agian, it will stop that.
-9. jsonwebtoken 
-10. mongoose 
-11. multer -> file management
-12. nodemailer -> to send email
+Frontend: React 19, Vite, React Router, Redux Toolkit, Axios, Tailwind CSS, Recharts and Three.js.
+Backend: Node.js, Express 5, MongoDB/Mongoose, bcrypt, JWT cookies, Helmet, CORS, Multer, Cloudinary, Nodemailer and node-cron.
+
+Accounts for students and teachers are registered by an authenticated Admin. The API enforces role permissions. Project files use private Cloudinary storage when configured; email features require SMTP settings. See README.md for environment setup, local development, deployment, routes and privacy notes.

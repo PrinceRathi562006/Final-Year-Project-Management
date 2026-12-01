@@ -1,9 +1,12 @@
 const sendEmail = require("./emailService");
+const User = require("../models/User");
 
 const escapeHtml = (value) => String(value || "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 
 const sendProjectEmail = async (recipient, subject, message, linkPath = "/student") => {
   if (!recipient?.email) return;
+  const preferences = await User.findById(recipient._id).select("notificationPreferences").lean();
+  if (preferences?.notificationPreferences?.projectEmails === false) return;
   const frontend = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
   const safeMessage = escapeHtml(message).replace(/\n/g, "<br>");
   const safeLink = `${frontend}${linkPath.startsWith("/") ? linkPath : `/${linkPath}`}`;

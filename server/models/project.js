@@ -101,6 +101,42 @@ const projectSchema = new mongoose.Schema({
                 maxlength: [1000, "Feedback message cannot more than 1000 characters"]
             },
         }, { timestamps: true })],
+    milestones: [new mongoose.Schema({
+        title: { type: String, required: true, trim: true, maxlength: 120 },
+        description: { type: String, trim: true, maxlength: 1000, default: "" },
+        dueDate: { type: Date, required: true },
+        status: { type: String, enum: ["planned", "in_progress", "submitted", "completed", "blocked"], default: "planned" },
+        completedAt: Date,
+        approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        approvedAt: Date,
+        createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    }, { timestamps: true })],
+    rubricScores: [new mongoose.Schema({
+        criterion: { type: String, required: true, trim: true, maxlength: 120 },
+        score: { type: Number, required: true, min: 0, max: 100 },
+        maxScore: { type: Number, default: 100, min: 1 },
+        comment: { type: String, trim: true, maxlength: 1000, default: "" },
+        assessedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    }, { timestamps: true })],
+    contributions: [new mongoose.Schema({
+        student: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+        description: { type: String, required: true, trim: true, maxlength: 1000 },
+        hours: { type: Number, min: 0, max: 1000, default: 0 },
+        date: { type: Date, default: Date.now },
+        approved: { type: Boolean, default: false },
+        approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    }, { timestamps: true })],
+    peerReviews: [new mongoose.Schema({
+        reviewer: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+        reviewee: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+        score: { type: Number, required: true, min: 1, max: 5 },
+        comment: { type: String, trim: true, maxlength: 1000, default: "" },
+    }, { timestamps: true })],
+    activity: [new mongoose.Schema({
+        actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        action: { type: String, required: true, maxlength: 120 },
+        details: { type: String, maxlength: 1000, default: "" },
+    }, { timestamps: true })],
     deadline: {
         type: Date,
     }

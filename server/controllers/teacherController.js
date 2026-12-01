@@ -140,6 +140,7 @@ const addProjectFeedback = asyncHandler(async (req, res, next) => {
   }
   if (!assignedStudent) return next(new ErrorHandler("You can only leave feedback for your assigned students", 403));
   project.feedback.push({ supervisorId: req.user._id, type, title, message });
+  project.activity.push({ actor: req.user._id, action: "Feedback added", details: title });
   await project.save();
   const feedback = project.feedback[project.feedback.length - 1];
   await feedback.populate("supervisorId", "name email");
@@ -242,6 +243,7 @@ const reviewAssignedProject = asyncHandler(async (req, res, next) => {
   if (!authorized) return next(new ErrorHandler("You can only review individual proposals assigned to you", 403));
   project.status = status;
   project.remarks = status === "rejected" ? remarks : "";
+  project.activity.push({ actor: req.user._id, action: "Project status changed", details: `Status set to ${status}${remarks ? `: ${remarks}` : ""}` });
   await project.save();
   const message = status === "rejected"
     ? `Your project proposal '${project.title}' needs changes. ${remarks}`

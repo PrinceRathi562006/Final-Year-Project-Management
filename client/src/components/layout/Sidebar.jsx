@@ -22,6 +22,7 @@ const Sidebar = ({ open, setOpen, userRole, theme = "light", onThemeToggle = () 
           },
           { name: "Supervisor", path: "/student/supervisor", icon: "user" },
           { name: "Feedback", path: "/student/feedback", icon: "chat" },
+          { name: "Project workspace", path: "/student/workspace", icon: "calendar" },
           {
             name: "Notifications",
             path: "/student/notifications",
@@ -42,6 +43,7 @@ const Sidebar = ({ open, setOpen, userRole, theme = "light", onThemeToggle = () 
             icon: "users",
           },
           { name: "Files", path: "/teacher/files", icon: "folder" },
+          { name: "Project workspace", path: "/teacher/workspace", icon: "calendar" },
         ];
       case "Admin":
         return [
@@ -59,6 +61,7 @@ const Sidebar = ({ open, setOpen, userRole, theme = "light", onThemeToggle = () 
           },
           { name: "Deadlines", path: "/admin/deadlines", icon: "calendar" },
           { name: "Projects", path: "/admin/projects", icon: "folder" },
+          { name: "Project workspace", path: "/admin/workspace", icon: "calendar" },
         ];
       default:
         return [];

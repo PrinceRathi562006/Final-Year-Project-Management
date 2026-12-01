@@ -255,6 +255,8 @@ const updateProjectStatus = asyncHandler(async (req, res, next) => {
   const updates = { status, remarks: status === "rejected" ? remarks : "" };
   const project = await Project.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true }).populate("student", "name email").populate("teamMembers", "name email").populate("supervisor", "name email");
   if (!project) return next(new ErrorHandler("Project not found", 404));
+  project.activity.push({ actor: req.user._id, action: "Project status changed", details: `Status set to ${status}${remarks ? `: ${remarks}` : ""}` });
+  await project.save();
   const projectStudents = project.teamMembers?.length ? project.teamMembers : (project.student?._id ? [project.student] : []);
   if (projectStudents.length) {
     const message = status === "rejected"
@@ -288,6 +290,8 @@ const updateProjectDeadline = asyncHandler(async (req, res, next) => {
     if (Number.isNaN(parsedDate.getTime())) return next(new ErrorHandler("Please provide a valid project deadline", 400));
     project.deadline = parsedDate;
   }
+  await project.save();
+  project.activity.push({ actor: req.user._id, action: "Deadline updated", details: project.deadline ? project.deadline.toISOString() : "Deadline removed" });
   await project.save();
   await project.populate("student", "name email department");
   await project.populate("supervisor", "name email");

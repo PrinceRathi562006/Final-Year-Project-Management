@@ -64,6 +64,9 @@ const userSchema = new mongoose.Schema({
         ref: "Project",
         default: null
     },
+    notificationPreferences: {
+        projectEmails: { type: Boolean, default: true },
+    },
 },{
     timestamps: true,
 });
