@@ -27,6 +27,7 @@ const teamDetails = (query) => query
 
 const canManageTeam = async (team, user) => {
   if (user.role === "Admin" || String(team.createdBy) === String(user._id)) return true;
+  if (user.role === "Student") return team.members.some((member) => String(member) === String(user._id));
   if (user.role !== "Teacher") return false;
   return Boolean(await User.exists({ _id: { $in: team.members }, supervisor: user._id }) ||
     (team.project && await Project.exists({ _id: team.project, supervisor: user._id })));
@@ -56,8 +57,17 @@ const createTeam = asyncHandler(async (req, res, next) => {
   if (Boolean(title) !== Boolean(description) || title.length > 200 || description.length > 2000) return next(new ErrorHandler("Enter both a project title and description, within the character limits", 400));
   const supervisorId = req.body.supervisorId || null;
   if (title && supervisorId && !(await User.exists({ _id: supervisorId, role: "Teacher" }))) return next(new ErrorHandler("Select a valid supervisor", 400));
+  const inviteRollNos = Array.isArray(req.body.inviteRollNos)
+    ? [...new Set(req.body.inviteRollNos.map((value) => String(value).trim().toUpperCase()).filter(Boolean))]
+    : typeof req.body.inviteRollNos === "string"
+      ? [...new Set(req.body.inviteRollNos.split(/[\s,;]+/).map((value) => value.trim().toUpperCase()).filter(Boolean))]
+      : [];
+  if (inviteRollNos.length > 20) return next(new ErrorHandler("You can invite up to 20 students at a time", 400));
+  const invitees = inviteRollNos.length ? await User.find({ role: "Student", rollNo: { $in: inviteRollNos } }).select("_id rollNo team") : [];
+  if (invitees.length !== inviteRollNos.length) return next(new ErrorHandler("One or more roll numbers do not match a student account", 400));
+  if (invitees.some((student) => student.team || String(student._id) === String(req.user._id))) return next(new ErrorHandler("Invitees must be other students who are not already in a group", 409));
   const team = await runTransaction(async (session) => {
-    const [createdTeam] = await Team.create([{ name, createdBy: req.user._id, leader: req.user._id, members: [req.user._id], status: "pending" }], { session });
+    const [createdTeam] = await Team.create([{ name, createdBy: req.user._id, leader: req.user._id, members: [req.user._id], invites: invitees.map((student) => ({ student: student._id })), status: "pending" }], { session });
     const claimed = await User.findOneAndUpdate({ _id: req.user._id, role: "Student", team: null }, { $set: { team: createdTeam._id } }, { new: true, session });
     if (!claimed) throw new ErrorHandler("Leave your current team before creating another", 409);
     if (title) {
@@ -67,22 +77,26 @@ const createTeam = asyncHandler(async (req, res, next) => {
     }
     return createdTeam;
   });
+  if (invitees.length) {
+    await Notification.insertMany(invitees.map((student) => ({ user: student._id, type: "request", message: `You have been invited to join ${name}.`, link: "/student/groups", priority: "medium" })), { ordered: false }).catch((error) => console.error("Initial group invitation notifications could not be created:", error.message));
+  }
   res.status(201).json({ success: true, data: { team: await teamDetails(Team.findById(team._id)) } });
 });
 
 const inviteStudent = asyncHandler(async (req, res, next) => {
   const team = await Team.findById(req.params.id);
   if (!team) return next(new ErrorHandler("Group not found", 404));
-  if ((team.status || "approved") !== "approved") return next(new ErrorHandler("This group needs approval before inviting members", 409));
+  if ((team.status || "approved") === "rejected" && req.user.role === "Student") return next(new ErrorHandler("Resubmit this group before inviting members", 409));
   if (!(await canManageTeam(team, req.user))) return next(new ErrorHandler("You can only invite members to a group you created or supervise", 403));
   const rollNo = typeof req.body.rollNo === "string" ? req.body.rollNo.trim().toUpperCase() : "";
   const student = await User.findOne({ rollNo, role: "Student" });
   if (!student) return next(new ErrorHandler("No student found with that roll number", 404));
+  if (req.user.role === "Teacher" && String(student.supervisor || "") !== String(req.user._id)) return next(new ErrorHandler("Teachers can invite only students assigned to them", 403));
   if (team.members.some((id) => String(id) === String(student._id)) || team.invites.some((item) => String(item.student) === String(student._id) && item.status === "pending")) return next(new ErrorHandler("Student is already in this group or has a pending invitation", 409));
   if (student.team) return next(new ErrorHandler("Student already belongs to a group", 409));
   team.invites.push({ student: student._id });
   await team.save();
-  await Notification.create({ user: student._id, type: "meeting", message: "You have been invited to join " + team.name + ".", link: "/student/groups", priority: "medium" });
+  await Notification.create({ user: student._id, type: "request", message: "You have been invited to join " + team.name + ".", link: "/student/groups", priority: "medium" });
   res.status(200).json({ success: true, data: { team: await teamDetails(Team.findById(team._id)) }, message: "Invitation sent" });
 });
 
@@ -92,7 +106,7 @@ const respondInvite = asyncHandler(async (req, res, next) => {
   if (action === "accept" && req.user.team) return next(new ErrorHandler("Leave your current group before accepting another invitation", 409));
   const team = await Team.findOne({ _id: req.params.id, "invites.student": req.user._id, "invites.status": "pending" });
   if (!team) return next(new ErrorHandler("Pending invitation not found", 404));
-  if ((team.status || "approved") !== "approved") return next(new ErrorHandler("This group is not approved yet", 409));
+  if ((team.status || "approved") === "rejected") return next(new ErrorHandler("This group was rejected. Wait for it to be resubmitted before joining", 409));
   await runTransaction(async (session) => {
     const currentTeam = await Team.findOne({ _id: team._id, "invites.student": req.user._id, "invites.status": "pending" }).session(session);
     if (!currentTeam) throw new ErrorHandler("Pending invitation not found", 404);
