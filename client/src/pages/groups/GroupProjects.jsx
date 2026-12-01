@@ -13,11 +13,21 @@ export default function GroupProjects({ role }) {
   const [teams, setTeams] = useState([]);
   const [invitations, setInvitations] = useState([]);
   const [studentOptions, setStudentOptions] = useState([]);
+  const [supervisorOptions, setSupervisorOptions] = useState([]);
   const [name, setName] = useState("");
+  const [projectTitle, setProjectTitle] = useState("");
+  const [projectDescription, setProjectDescription] = useState("");
+  const [projectSupervisorId, setProjectSupervisorId] = useState("");
+  const [projectDeadline, setProjectDeadline] = useState("");
   const [rollNo, setRollNo] = useState("");
   const [memberIds, setMemberIds] = useState([]);
+  const [leaderId, setLeaderId] = useState("");
+  const [studentSearch, setStudentSearch] = useState("");
+  const [groupSearch, setGroupSearch] = useState("");
   const [proposalForms, setProposalForms] = useState({});
   const [reviewForms, setReviewForms] = useState({});
+  const [groupReviewForms, setGroupReviewForms] = useState({});
+  const [resubmitNames, setResubmitNames] = useState({});
   const [loading, setLoading] = useState(false);
   const root = apiRoot[role];
 
@@ -29,10 +39,15 @@ export default function GroupProjects({ role }) {
       setInvitations(response.data.data.invitations || []);
       if (role === "Admin") {
         const usersResponse = await axiosInstance.get("/admin/users");
-        setStudentOptions((usersResponse.data.data.users || []).filter((user) => user.role === "Student" && !user.team));
+        const allUsers = usersResponse.data.data.users || [];
+        setStudentOptions(allUsers.filter((user) => user.role === "Student"));
+        setSupervisorOptions(allUsers.filter((user) => user.role === "Teacher"));
       } else if (role === "Teacher") {
         const studentsResponse = await axiosInstance.get("/teacher/students");
-        setStudentOptions((studentsResponse.data.data.students || []).filter((student) => !student.team));
+        setStudentOptions(studentsResponse.data.data.students || []);
+      } else {
+        const supervisorsResponse = await axiosInstance.get("/student/fetch-supervisors");
+        setSupervisorOptions(supervisorsResponse.data.data.supervisors || []);
       }
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not load groups");
@@ -70,12 +85,19 @@ export default function GroupProjects({ role }) {
   const createGroup = async (event) => {
     event.preventDefault();
     if (role !== "Student" && !memberIds.length) return toast.error("Select at least one student");
+    if (Boolean(projectTitle.trim()) !== Boolean(projectDescription.trim())) return toast.error("Add both the project title and description, or leave both blank.");
     const payload = role === "Student"
-      ? { name }
-      : { name, memberIds, leaderId: memberIds[0] };
+      ? { name, ...(projectTitle.trim() ? { title: projectTitle.trim(), description: projectDescription.trim(), supervisorId: projectSupervisorId || null } : {}) }
+      : { name, memberIds, leaderId, ...(projectTitle.trim() ? { title: projectTitle.trim(), description: projectDescription.trim(), supervisorId: projectSupervisorId || null, deadline: projectDeadline || null } : {}) };
     if (await save(root + "/groups", "post", payload)) {
       setName("");
+      setProjectTitle("");
+      setProjectDescription("");
+      setProjectSupervisorId("");
+      setProjectDeadline("");
       setMemberIds([]);
+      setLeaderId("");
+      setStudentSearch("");
     }
   };
 
@@ -131,6 +153,30 @@ export default function GroupProjects({ role }) {
     if (result) setReviewForms((current) => ({ ...current, [team._id]: "" }));
   };
 
+  const reviewGroup = (team, status) => save(root + "/groups/" + team._id + "/review", "patch", {
+    status,
+    remarks: groupReviewForms[team._id] || "",
+  });
+
+  const selectableStudents = useMemo(() => {
+    const query = studentSearch.trim().toLowerCase();
+    return availableStudents.filter((student) => {
+      const isSelected = memberIds.includes(student._id);
+      const isAvailable = !student.team || isSelected;
+      const matchesQuery = !query || [student.name, student.email, student.rollNo, student.department]
+        .some((value) => String(value || "").toLowerCase().includes(query));
+      return isAvailable && matchesQuery;
+    });
+  }, [availableStudents, memberIds, studentSearch]);
+
+  const visibleTeams = useMemo(() => {
+    const query = groupSearch.trim().toLowerCase();
+    if (!query) return teams;
+    return teams.filter((team) => [team.name, team.project?.title, team.leader?.name,
+      ...(team.members || []).flatMap((member) => [member.name, member.email, member.rollNo])]
+      .some((value) => String(value || "").toLowerCase().includes(query)));
+  }, [groupSearch, teams]);
+
   return (
     <main className="group-page">
       <header className="group-page__head">
@@ -155,22 +201,41 @@ export default function GroupProjects({ role }) {
 
       {(role !== "Student" || !currentTeam) && (
         <form className="group-create" onSubmit={createGroup}>
-          <label>{role === "Student" ? "New group name" : "Group name"}<input required maxLength="100" value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Team Orion" /></label>
-          {role !== "Student" && <label>Students
-            <select multiple value={memberIds} onChange={(event) => setMemberIds(Array.from(event.target.selectedOptions, (option) => option.value))}>
-              {availableStudents.map((student) => <option key={student._id} value={student._id}>{student.name} | {student.rollNo || "No roll number"}</option>)}
-            </select>
-            <small>Use Ctrl or Command to select multiple students.</small>
-          </label>}
-          <button type="submit">{role === "Student" ? "Create my group" : "Create group"}</button>
+          <div className="group-create__intro"><span className="group-eyebrow">BUILD A COLLABORATIVE TEAM</span><h2>{role === "Student" ? "Start your group" : "Create a project group"}</h2><p>Add students, choose a leader, and keep team details together in one shared workspace.</p></div>
+          <div className="group-create__fields">
+            <label>Group name<input required maxLength="100" value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Team Orion" /></label>
+            {role !== "Student" && <label>Search students<input type="search" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Name, roll number, email, or department" /></label>}
+          </div>
+          {role !== "Student" && <>
+            <div className="group-picker__summary"><strong>Choose members</strong><span>{memberIds.length} selected · {selectableStudents.length} available</span></div>
+            <div className="group-picker" role="group" aria-label="Available students">
+              {selectableStudents.length ? selectableStudents.map((student) => {
+                const selected = memberIds.includes(student._id);
+                return <label className={`group-student-option ${selected ? "is-selected" : ""}`} key={student._id}>
+                  <input type="checkbox" checked={selected} onChange={() => {
+                    setMemberIds((current) => selected ? current.filter((id) => id !== student._id) : [...current, student._id]);
+                    setLeaderId((current) => selected && current === student._id ? "" : current || student._id);
+                  }} />
+                  <span className="group-avatar">{student.name?.charAt(0)?.toUpperCase() || "S"}</span>
+                  <span className="group-student-option__identity"><strong>{student.name}</strong><small>{student.rollNo || "Roll number not set"} · {student.department || "Department not set"}</small></span>
+                  {student.team && <span className="group-option-team">In a group</span>}
+                </label>;
+              }) : <p className="group-picker__empty">No available students match this search.</p>}
+            </div>
+            {memberIds.length > 0 && <div className="group-create__leader"><label>Team leader<select required value={leaderId} onChange={(event) => setLeaderId(event.target.value)}><option value="" disabled>Select a leader</option>{availableStudents.filter((student) => memberIds.includes(student._id)).map((student) => <option key={student._id} value={student._id}>{student.name}{student.rollNo ? ` · ${student.rollNo}` : ""}</option>)}</select></label><p>The leader can submit and update the shared proposal.</p></div>}
+          </>}
+          <details className="group-create__project"><summary>Add project proposal details <span>Optional</span></summary><div className="group-create__project-fields"><label>Project title<input maxLength="200" value={projectTitle} onChange={(event) => setProjectTitle(event.target.value)} placeholder="A clear working title" /></label><label>Project description<textarea maxLength="2000" value={projectDescription} onChange={(event) => setProjectDescription(event.target.value)} placeholder="Describe the idea and what the team plans to build." /></label>{role !== "Teacher" && <label>Supervisor<select value={projectSupervisorId} onChange={(event) => setProjectSupervisorId(event.target.value)}><option value="">{role === "Student" ? "Choose later" : "Not assigned"}</option>{supervisorOptions.map((teacher) => <option key={teacher._id} value={teacher._id}>{teacher.name}{teacher.department ? ` · ${teacher.department}` : ""}</option>)}</select></label>}{role !== "Student" && <label>Project deadline<input type="date" value={projectDeadline} onChange={(event) => setProjectDeadline(event.target.value)} /></label>}<p>Enter both title and description to create the project proposal together with this group. It will be saved as pending review.</p></div></details>
+          <div className="group-create__footer"><span>{role === "Student" ? "You can invite classmates after creating your group." : "Students already in another group cannot be selected."}</span><button type="submit" disabled={loading || (role !== "Student" && (!memberIds.length || !leaderId))}>{role === "Student" ? "Create my group" : "Create group"}</button></div>
         </form>
       )}
+
+      {teams.length > 0 && <div className="group-toolbar"><div><span className="group-eyebrow">TEAM DIRECTORY</span><h2>{role === "Student" ? "Your group" : "Project groups"}</h2></div><label className="group-search"><span className="sr-only">Search groups and members</span><input type="search" value={groupSearch} onChange={(event) => setGroupSearch(event.target.value)} placeholder="Search groups, projects, or members" /></label></div>}
 
       {loading && !teams.length && <p className="group-empty">Loading groups...</p>}
       {!loading && !teams.length && role !== "Admin" && <p className="group-empty">{role === "Student" ? "You are not in a group yet." : "No group projects are assigned to you yet."}</p>}
 
       <div className="group-list">
-        {teams.map((team) => {
+        {visibleTeams.map((team) => {
           const project = team.project;
           const form = proposalForms[team._id] || {};
           const leaderId = team.leader?._id || team.leader || "";
@@ -179,14 +244,27 @@ export default function GroupProjects({ role }) {
             <article className="group-card" key={team._id}>
               <div className="group-card__top">
                 <div><span className="group-eyebrow">{project ? "SHARED PROJECT" : "STUDENT GROUP"}</span><h2>{team.name}</h2></div>
-                {project && <span className={"group-status group-status--" + project.status}>{project.status}</span>}
+                <div className="group-card__badges"><span className={"group-status group-status--" + (team.status || "approved")}>Group · {team.status || "approved"}</span>{project && <span className={"group-status group-status--" + project.status}>Project · {project.status}</span>}</div>
               </div>
               <div className="group-members">
-                <strong>Members</strong>
-                {(team.members || []).map((member) => <span key={member._id}>{member.name}{member.rollNo ? " | " + member.rollNo : ""}{String(leaderId) === String(member._id) ? " | Leader" : ""}</span>)}
+                <div className="group-members__heading"><div><strong>Team members</strong><span>{(team.members || []).length} {(team.members || []).length === 1 ? "student" : "students"}</span></div></div>
+                <div className="group-member-grid">{(team.members || []).map((member) => {
+                  const isMemberLeader = String(leaderId) === String(member._id);
+                  return <article className={`group-member ${isMemberLeader ? "is-leader" : ""}`} key={member._id}>
+                    <span className="group-avatar">{member.name?.charAt(0)?.toUpperCase() || "S"}</span>
+                    <div className="group-member__details"><div className="group-member__name"><strong>{member.name || "Student"}</strong>{isMemberLeader && <span className="group-leader-badge" title="Selected team leader"><span aria-hidden="true">★</span> Team leader</span>}</div>
+                      <span>{member.rollNo || "Roll number not set"}</span><a href={member.email ? `mailto:${member.email}` : undefined}>{member.email || "Email not set"}</a>
+                      <small>{member.department || "Department not set"} · {member.supervisor?.name || "Supervisor not assigned"}</small>
+                    </div>
+                  </article>;
+                })}</div>
               </div>
 
-              {canManage(team) && <div className="group-actions">
+              {role !== "Student" && (team.status || "approved") === "pending" && <form className="group-review group-review--team" onSubmit={(event) => { event.preventDefault(); reviewGroup(team, "rejected"); }}><label>Group approval notes<textarea value={groupReviewForms[team._id] || ""} onChange={(event) => setGroupReviewForms((current) => ({ ...current, [team._id]: event.target.value }))} placeholder="Required if you request changes" /></label><div><button type="button" onClick={() => reviewGroup(team, "approved")}>Approve group</button><button className="is-muted" type="submit">Reject group</button></div></form>}
+              {(team.status || "approved") === "rejected" && <p className="group-remarks"><strong>Group changes requested:</strong> {team.remarks || "Please contact your supervisor."}</p>}
+              {role === "Student" && team.status === "rejected" && canManage(team) && <form className="group-inline group-resubmit" onSubmit={(event) => { event.preventDefault(); save("/student/groups/" + team._id + "/resubmit", "patch", { name: resubmitNames[team._id] ?? team.name }); }}><label>Group name<input required maxLength="100" value={resubmitNames[team._id] ?? team.name} onChange={(event) => setResubmitNames((current) => ({ ...current, [team._id]: event.target.value }))} /></label><button type="submit">Resubmit group</button></form>}
+
+              {canManage(team) && (team.status || "approved") === "approved" && <div className="group-actions">
                 <form className="group-inline" onSubmit={(event) => invite(event, team)}>
                   <label>Invite by roll number<input value={rollNo} onChange={(event) => setRollNo(event.target.value.toUpperCase())} placeholder="e.g. 22CSE014" /></label>
                   <button type="submit">Send invite</button>
@@ -224,7 +302,7 @@ export default function GroupProjects({ role }) {
                     <button type="submit">Save project assignment</button>
                   </form>}
 
-                  {role === "Teacher" && project.status === "pending" && <form className="group-review" onSubmit={(event) => review(event, team, "rejected")}>
+                  {role === "Teacher" && (team.status || "approved") === "approved" && project.status === "pending" && <form className="group-review" onSubmit={(event) => review(event, team, "rejected")}>
                     <label>Feedback / requested changes<textarea value={reviewForms[team._id] || ""} onChange={(event) => setReviewForms((current) => ({ ...current, [team._id]: event.target.value }))} placeholder="Required when requesting changes" /></label>
                     <div><button type="button" onClick={(event) => review(event, team, "approved")}>Approve proposal</button><button className="is-muted">Request changes</button></div>
                   </form>}

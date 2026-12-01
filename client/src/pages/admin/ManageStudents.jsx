@@ -162,7 +162,9 @@ const ManageStudents = () => {
     const studentUsers = (users || []).filter((user) => user.role?.toLowerCase() === "student");
     return studentUsers.map((student) => {
       const studentProject = (projects || []).find((project) =>
-        project.student?._id === student._id || project.student === student._id || student.project?._id === project._id || student.project === project._id,
+        project.student?._id === student._id || project.student === student._id ||
+        (project.teamMembers || []).some((member) => String(member?._id || member) === String(student._id)) ||
+        student.project?._id === project._id || student.project === project._id,
       );
       return {
         ...student,

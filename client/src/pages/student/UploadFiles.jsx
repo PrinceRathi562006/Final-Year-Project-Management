@@ -1,5 +1,5 @@
 import { createElement, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
 import { axiosInstance } from "../../lib/axios";
@@ -92,8 +92,9 @@ function FileTypeIcon({ fileName, size = 18 }) {
 
 export default function UploadFiles() {
   const dispatch = useDispatch();
+  const [searchParams, setSearchParams] = useSearchParams();
   const sectionInputRefs = useRef({});
-  const { project, isLoadingProject, projectError, isUploadingFiles, uploadError } = useSelector((state) => state.student || {});
+  const { project, projects = [], isLoadingProject, projectError, isUploadingFiles, uploadError } = useSelector((state) => state.student || {});
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [isDragging, setIsDragging] = useState(false);
   const [localError, setLocalError] = useState("");
@@ -102,8 +103,8 @@ export default function UploadFiles() {
   const [pendingDeleteFile, setPendingDeleteFile] = useState(null);
 
   useEffect(() => {
-    dispatch(fetchStudentProject());
-  }, [dispatch]);
+    dispatch(fetchStudentProject(searchParams.get("projectId") || undefined));
+  }, [dispatch, searchParams]);
 
   const addFiles = (incomingFiles, category = "other") => {
     setLocalError("");
@@ -155,7 +156,7 @@ export default function UploadFiles() {
       const submittedCount = selectedFiles.length;
       setSelectedFiles([]);
       toast.success(`${submittedCount} ${submittedCount === 1 ? "file was" : "files were"} added to your project.`);
-      if (!updatedProject) dispatch(fetchStudentProject());
+      if (!updatedProject) dispatch(fetchStudentProject(project._id));
     } catch {
       // Keep the selected files so the student can retry.
     }
@@ -216,7 +217,7 @@ export default function UploadFiles() {
       await axiosInstance.delete(
         `/student/project/${encodeURIComponent(project._id)}/files/${encodeURIComponent(file._id)}`,
       );
-      await dispatch(fetchStudentProject()).unwrap();
+      await dispatch(fetchStudentProject(project._id)).unwrap();
       setPendingDeleteFile(null);
       toast.success(`${file.originalName || "File"} was deleted from your project.`);
     } catch (error) {
@@ -242,7 +243,7 @@ export default function UploadFiles() {
         {isLoadingProject ? (
           <div className="upload-files-state" role="status"><LoaderCircle className="upload-files-state__spin" size={18} /> Loading your project...</div>
         ) : projectError ? (
-          <div className="upload-files-state upload-files-state--error" role="alert"><CircleHelp size={18} /><span>{projectError}</span><button type="button" onClick={() => dispatch(fetchStudentProject())}>Try again</button></div>
+          <div className="upload-files-state upload-files-state--error" role="alert"><CircleHelp size={18} /><span>{projectError}</span><button type="button" onClick={() => dispatch(fetchStudentProject(searchParams.get("projectId") || undefined))}>Try again</button></div>
         ) : !project ? (
           <section className="upload-files-empty">
             <span className="upload-files-empty__icon"><FileText size={22} /></span>
@@ -255,6 +256,7 @@ export default function UploadFiles() {
           <div className="upload-files-layout">
             <section className="upload-files-compose" aria-labelledby="upload-heading">
               <header className="upload-files-compose__heading"><span>01</span><div><small>PROJECT FILES</small><h2 id="upload-heading">Add material</h2></div><Upload size={19} /></header>
+              {projects.length > 1 && <label className="upload-project-select">Choose a project<select value={project._id} onChange={(event) => { setSelectedFiles([]); setSearchParams({ projectId: event.target.value }); }} aria-label="Choose a project">{projects.map((item) => <option key={item._id} value={item._id}>{item.title} · {item.status}</option>)}</select></label>}
               <div className="upload-files-project"><span><FileText size={15} /></span><div><small>UPLOADING TO</small><strong>{project.title}</strong></div></div>
 
               <form onSubmit={handleSubmit}>

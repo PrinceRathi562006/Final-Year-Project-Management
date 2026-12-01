@@ -6,6 +6,7 @@ const sendEmail = require("../services/emailService");
 const generateToken = require('../utils/generateToken');
 const { getAuthCookieOptions } = require('../utils/generateToken');
 const crypto = require('crypto');
+const userServices = require("../services/userServices");
 
 // Register User
 
@@ -163,11 +164,9 @@ const deleteUser = asyncHandler(async (req, res, next) => {
         return next(new ErrorHandler("You are not authorized to delete this user", 403));
     }
 
-    const deletedUser = await User.findByIdAndDelete(id);
-
-    if (!deletedUser) {
-        return next(new ErrorHandler("User not found", 404));
-    }
+    let deletedUser;
+    try { deletedUser = await userServices.deleteUser(id); }
+    catch (error) { return next(new ErrorHandler(error.message || "User could not be deleted", error.statusCode || 500)); }
 
     res.status(200).json({
         success: true,

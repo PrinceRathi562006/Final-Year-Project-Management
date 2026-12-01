@@ -1,10 +1,6 @@
 require('dotenv').config();
 const dns = require('dns');
-
-dns.setServers([
-    "1.1.1.1",
-    "8.8.8.8",
-]);
+dns.setServers(["1.1.1.1", "8.8.8.8"])
 
 if (typeof dns.setDefaultResultOrder === 'function') {
     dns.setDefaultResultOrder('ipv4first');

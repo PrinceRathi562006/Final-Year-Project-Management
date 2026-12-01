@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useOutletContext } from "react-router-dom";
-import { AlertCircle, CalendarDays, Check, ChevronDown, ExternalLink, FolderKanban, LoaderCircle, Search, X } from "lucide-react";
+import { AlertCircle, CalendarDays, Check, ChevronDown, Download, ExternalLink, FolderKanban, LoaderCircle, Search, X } from "lucide-react";
+import { axiosInstance } from "../../lib/axios";
 import { getAllProjects, updateProjectDeadline, updateProjectStatus } from "../../store/slices/projectSlice";
 import "./AdminRecords.css";
 
@@ -24,6 +25,7 @@ const ProjectsPage = () => {
   const [deadlineDraft, setDeadlineDraft] = useState("");
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectionRemarks, setRejectionRemarks] = useState("");
+  const [fileError, setFileError] = useState("");
 
   useEffect(() => { dispatch(getAllProjects()); }, [dispatch]);
 
@@ -60,6 +62,28 @@ const ProjectsPage = () => {
     if (selected?._id === project._id) { setSelected(null); setDeadlineDraft(""); }
     else { setSelected(project); setDeadlineDraft(dateTimeInput(project.deadline)); }
   };
+  const openProjectFile = async (event, project, file, download = false) => {
+    event.preventDefault();
+    setFileError("");
+    const preview = download ? null : window.open("about:blank", "_blank");
+    try {
+      const response = await axiosInstance.get(`/admin/projects/${encodeURIComponent(project._id)}/files/${encodeURIComponent(file._id)}`, { params: download ? { download: 1 } : undefined, responseType: "blob" });
+      const url = URL.createObjectURL(response.data);
+      if (preview) preview.location.href = url;
+      else {
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = file.originalName || "project-file";
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (failure) {
+      preview?.close();
+      setFileError(failure.response?.data?.message || "This project file could not be opened.");
+    }
+  };
 
   return (
     <main className="ar-page" data-theme={theme}>
@@ -81,7 +105,8 @@ const ProjectsPage = () => {
               <span className="ar-project-index">{String(index + 1).padStart(2, "0")}</span><span className="ar-project-copy"><strong>{project.title || "Untitled project"}</strong><small>{personName(project.student)}{project.student?.email ? ` · ${project.student.email}` : ""}</small><span className="ar-project-description">{project.description || "No description provided."}</span></span><span className={`ar-status ar-status--${project.status || "pending"}`}><i />{readable(project.status || "pending")}</span><ChevronDown className="ar-disclosure" size={17} />
             </button>
             {selected?._id === project._id && <div className="ar-project-detail"><div className="ar-project-facts"><span><small>Supervisor</small><strong>{personName(project.supervisor)}</strong></span><span><small>Submitted</small><strong>{dateLabel(project.createdAt)}</strong></span><span><small>Files</small><strong>{project.files?.length || 0}</strong></span></div><p>{project.description || "No project description was provided."}</p>
-              {!!project.files?.length && <div className="ar-files"><h3>Project files</h3>{project.files.map((file, fileIndex) => <a key={`${file.fileUrl}-${fileIndex}`} href={file.fileUrl} target="_blank" rel="noreferrer"><span>{file.originalName || `Project file ${fileIndex + 1}`}</span><ExternalLink size={14} aria-label="Open file" /></a>)}</div>}
+              {project.team && <section className="ar-team-roster"><div className="ar-team-roster__heading"><h3>{project.team.name || "Project group"}</h3><span>{project.team.status || "approved"} group</span></div>{(project.team.members || project.teamMembers || []).map((member) => { const leader = String(member._id) === String(project.team.leader?._id || project.team.leader); return <article key={member._id}><div><strong>{member.name}</strong>{leader && <b>★ Team leader</b>}<small>{member.rollNo || "Roll number not set"} · {member.department || "Department not set"}</small><small>{member.email || "Email not set"} · {member.supervisor?.name || "Supervisor not assigned"}</small></div></article>; })}</section>}
+              {!!project.files?.length && <div className="ar-files"><h3>Project files</h3>{fileError && <p role="alert">{fileError}</p>}{project.files.map((file, fileIndex) => <div className="ar-file-row" key={file._id || `${file.originalName}-${fileIndex}`}><span>{file.originalName || `Project file ${fileIndex + 1}`}</span><div><button type="button" onClick={(event) => openProjectFile(event, project, file)} aria-label={`View ${file.originalName || "project file"}`}><ExternalLink size={14} /> View</button><button type="button" onClick={(event) => openProjectFile(event, project, file, true)} aria-label={`Download ${file.originalName || "project file"}`}><Download size={14} /> Download</button></div></div>)}</div>}
               { ["pending", "approved"].includes(project.status) && <form className="ar-project-deadline" onSubmit={(event) => saveDeadline(event, project)}><label><CalendarDays size={15} /><span>Project deadline</span><input name="deadline" type="datetime-local" value={selected?._id === project._id ? deadlineDraft : dateTimeInput(project.deadline)} onChange={(event) => setDeadlineDraft(event.target.value)} required /></label><button className="ar-button ar-button--good" type="submit" disabled={updatingId === project._id}>{updatingId === project._id ? <LoaderCircle size={14} className="ar-spin" /> : <Check size={14} />}{project.deadline ? "Save deadline" : "Set deadline"}</button></form>}
               {rejectingId === project._id && <form className="ar-rejection-form" onSubmit={(event) => { event.preventDefault(); changeStatus(project, "rejected", rejectionRemarks); }}><label htmlFor={`remarks-${project._id}`}>Reason for requesting changes</label><textarea id={`remarks-${project._id}`} value={rejectionRemarks} onChange={(event) => setRejectionRemarks(event.target.value)} maxLength={750} rows={3} placeholder="Tell the student what to revise…" required /><div><button className="ar-button ar-button--danger" type="submit" disabled={updatingId === project._id || !rejectionRemarks.trim()}>{updatingId === project._id ? <LoaderCircle size={14} className="ar-spin" /> : <X size={14} />} Send revision request</button><button className="ar-button ar-button--quiet" type="button" onClick={() => { setRejectingId(null); setRejectionRemarks(""); }}>Cancel</button></div></form>}
               <div className="ar-actions"><span className="ar-action-note">Update proposal status</span>{project.status !== "approved" && <button className="ar-button ar-button--good" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "approved")}><Check size={15} /> Approve</button>}{project.status !== "rejected" && <button className="ar-button ar-button--danger" type="button" disabled={updatingId === project._id} onClick={() => { setRejectingId(project._id); setRejectionRemarks(""); }}><X size={15} /> Reject</button>}{project.status !== "completed" && project.status === "approved" && <button className="ar-button ar-button--quiet" type="button" disabled={updatingId === project._id} onClick={() => changeStatus(project, "completed")}><Check size={15} /> Mark complete</button>}{updatingId === project._id && <LoaderCircle size={17} className="ar-spin" aria-label="Saving status" />}</div>

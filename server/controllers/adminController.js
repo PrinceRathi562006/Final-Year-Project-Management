@@ -7,6 +7,9 @@ const Project = require("../models/project");
 const Deadline = require("../models/deadline");
 const Notification = require("../models/notification");
 const { sendProjectEmail } = require("../services/projectEmailService");
+const fs = require("fs");
+const path = require("path");
+const { streamCloudFile, isSafeInlinePreview } = require("../utils/fileDelivery");
 
 const publicUser = (user) => {
   const result = user.toObject ? user.toObject() : { ...user };
@@ -211,6 +214,36 @@ const getAllProject = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: { projects }, message: "Projects fetched successfully" });
 });
 
+const getAdminProjectFile = asyncHandler(async (req, res, next) => {
+  const project = await Project.findById(req.params.projectId);
+  if (!project) return next(new ErrorHandler("Project not found", 404));
+  const file = project.files.id(req.params.fileId);
+  if (!file) return next(new ErrorHandler("Project file not found", 404));
+  const forceDownload = req.query.download === "1";
+  if (file.storageProvider === "cloudinary" || file.cloudinaryPublicId) {
+    try { await streamCloudFile(res, file.toObject(), forceDownload ? "attachment" : "inline"); }
+    catch { return next(new ErrorHandler("The stored project file is unavailable", 404)); }
+    return;
+  }
+  const uploadsRoot = path.resolve(__dirname, "../uploads");
+  const storedPath = String(file.fileUrl || "");
+  const normalized = path.resolve(storedPath);
+  const pathParts = storedPath.split(/[\\/]+/).filter(Boolean);
+  const uploadsIndex = pathParts.map((part) => part.toLowerCase()).lastIndexOf("uploads");
+  const localPath = normalized.startsWith(`${uploadsRoot}${path.sep}`)
+    ? normalized
+    : uploadsIndex >= 0 ? path.resolve(uploadsRoot, ...pathParts.slice(uploadsIndex + 1)) : null;
+  if (!localPath || !localPath.startsWith(`${uploadsRoot}${path.sep}`)) return next(new ErrorHandler("Invalid project file location", 400));
+  try { await fs.promises.access(localPath, fs.constants.R_OK); }
+  catch { return next(new ErrorHandler("The stored project file is unavailable", 404)); }
+  res.set("X-Content-Type-Options", "nosniff");
+  res.set("Cache-Control", "private, no-store");
+  if (forceDownload || !isSafeInlinePreview(file)) return res.download(localPath, file.originalName || "project-file");
+  res.set("Content-Disposition", `inline; filename="${String(file.originalName || "project-file").replace(/[\r\n"\\]/g, "_")}"`);
+  res.type(({ ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp" })[path.extname(file.originalName || "").toLowerCase()]);
+  return res.sendFile(localPath);
+});
+
 const updateProjectStatus = asyncHandler(async (req, res, next) => {
   const { id } = req.params;
   const { status } = req.body;
@@ -220,22 +253,22 @@ const updateProjectStatus = asyncHandler(async (req, res, next) => {
   if (remarks.length > 750) return next(new ErrorHandler("Review remarks cannot exceed 750 characters", 400));
   if (status === "rejected" && !remarks) return next(new ErrorHandler("Add a reason when requesting project changes", 400));
   const updates = { status, remarks: status === "rejected" ? remarks : "" };
-  const project = await Project.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true }).populate("student", "name email").populate("supervisor", "name email");
+  const project = await Project.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true }).populate("student", "name email").populate("teamMembers", "name email").populate("supervisor", "name email");
   if (!project) return next(new ErrorHandler("Project not found", 404));
-  if (project.student?._id) {
+  const projectStudents = project.teamMembers?.length ? project.teamMembers : (project.student?._id ? [project.student] : []);
+  if (projectStudents.length) {
     const message = status === "rejected"
       ? `Your project proposal '${project.title}' needs changes. ${remarks}`
       : `Your project proposal '${project.title}' was ${status}.`;
-    try {
-      await Notification.create({ user: project.student._id, message, type: status === "rejected" ? "rejection" : "approval", link: status === "rejected" ? "/student/submit-proposal" : "/student", priority: "medium" });
-    } catch (notificationError) {
-      // Status changes must succeed even when the optional notification cannot be stored.
-      console.error("Project status notification failed:", notificationError.message);
-    }
-    if (["approved", "rejected"].includes(status)) {
-      sendProjectEmail(project.student, status === "approved" ? "Your project proposal was approved" : "Changes requested on your project proposal", message, status === "rejected" ? "/student/submit-proposal" : "/student")
+    await Promise.all(projectStudents.map(async (student) => {
+      try {
+        await Notification.create({ user: student._id, message, type: status === "rejected" ? "rejection" : "approval", link: status === "rejected" ? "/student/submit-proposal" : "/student", priority: "medium" });
+      } catch (notificationError) {
+        console.error("Project status notification failed:", notificationError.message);
+      }
+      if (["approved", "rejected"].includes(status)) sendProjectEmail(student, status === "approved" ? "Your project proposal was approved" : "Changes requested on your project proposal", message, status === "rejected" ? "/student/submit-proposal" : "/student")
         .catch((emailError) => console.error("Project status email failed:", emailError.message));
-    }
+    }));
   }
   res.status(200).json({ success: true, data: { project }, message: `Project ${status} successfully` });
 });
@@ -327,4 +360,4 @@ const updateDeadline = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: { deadline }, message: "Deadline updated successfully" });
 });
 
-module.exports = { createStudent, updateStudent, deleteStudent, createTeacher, updateTeacher, deleteTeacher, getAllUsers, assignSupervisor, getAllProject, updateProjectStatus, updateProjectDeadline, getDashboardStats, getDeadlines, createDeadline, updateDeadline, deleteDeadline };
+module.exports = { createStudent, updateStudent, deleteStudent, createTeacher, updateTeacher, deleteTeacher, getAllUsers, assignSupervisor, getAllProject, getAdminProjectFile, updateProjectStatus, updateProjectDeadline, getDashboardStats, getDeadlines, createDeadline, updateDeadline, deleteDeadline };

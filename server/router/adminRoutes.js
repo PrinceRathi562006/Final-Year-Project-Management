@@ -9,6 +9,7 @@ const {
   getAllUsers,
   assignSupervisor,
   getAllProject,
+  getAdminProjectFile,
   updateProjectStatus,
   updateProjectDeadline,
   getDashboardStats,
@@ -28,6 +29,7 @@ const teams = require("../controllers/teamController.js");
 router.get("/groups", isAuthenticated, isAuthorized("Admin"), teams.listTeams);
 router.post("/groups", isAuthenticated, isAuthorized("Admin"), teams.adminCreateTeam);
 router.patch("/groups/:id", isAuthenticated, isAuthorized("Admin"), teams.adminUpdateTeam);
+router.patch("/groups/:id/review", isAuthenticated, isAuthorized("Admin"), teams.reviewTeam);
 router.post("/groups/:id/invites", isAuthenticated, isAuthorized("Admin"), teams.inviteStudent);
 
 router.post(
@@ -46,6 +48,7 @@ router.put(
 
 router.get("/dashboard-stats", isAuthenticated, isAuthorized("Admin"), getDashboardStats);
 router.get("/projects", isAuthenticated, isAuthorized("Admin"), getAllProject);
+router.get("/projects/:projectId/files/:fileId", isAuthenticated, isAuthorized("Admin"), getAdminProjectFile);
 router.patch("/projects/:id/status", isAuthenticated, isAuthorized("Admin"), updateProjectStatus);
 router.patch("/projects/:id/deadline", isAuthenticated, isAuthorized("Admin"), updateProjectDeadline);
 router.get("/deadlines", isAuthenticated, isAuthorized("Admin"), getDeadlines);

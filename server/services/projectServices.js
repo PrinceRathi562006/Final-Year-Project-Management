@@ -8,6 +8,10 @@ const getProjectByStudent = async(studentId) => {
     return await Project.findOne({ $or: [{ student: studentId }, { teamMembers: studentId }] }).sort({createdAt: -1});
 }
 
+const getProjectsByStudent = async (studentId) => Project.find({ $or: [{ student: studentId }, { teamMembers: studentId }] })
+    .populate("supervisor", "name email department")
+    .sort({ createdAt: -1 });
+
 const createProject = async(projectData) => {
     const project = new Project(projectData);
     await project.save();
@@ -51,8 +55,9 @@ const addFilesToProject = async (projectId, files) => {
             });
             uploaded.push({
                 fileType: file.mimetype || "application/octet-stream",
-                fileUrl: cloudFile.secure_url,
+                fileUrl: "cloudinary://authenticated",
                 storageProvider: "cloudinary",
+                cloudinaryDeliveryType: "authenticated",
                 cloudinaryPublicId: cloudFile.public_id,
                 cloudinaryResourceType: cloudFile.resource_type,
                 originalName,
@@ -81,6 +86,11 @@ const addFilesToProject = async (projectId, files) => {
 const getAllProjects = async () => Project.find()
     .populate("student", "name email department")
     .populate("supervisor", "name email")
+    .populate("teamMembers", "name email rollNo department supervisor")
+    .populate({ path: "team", populate: [
+        { path: "leader", select: "name email rollNo department" },
+        { path: "members", select: "name email rollNo department supervisor", populate: { path: "supervisor", select: "name email department" } },
+    ] })
     .sort({ createdAt: -1 });
 
-module.exports = {getProjectByStudent, createProject, getProjectById, addFilesToProject, getAllProjects};
+module.exports = {getProjectByStudent, getProjectsByStudent, createProject, getProjectById, addFilesToProject, getAllProjects};

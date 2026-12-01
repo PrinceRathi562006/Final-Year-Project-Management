@@ -1,6 +1,7 @@
 const express = require("express");
 const {
   getStudentProject,
+  getStudentProjects,
   submitProposal,
   uploadFiles,
   getProjectFile,
@@ -15,6 +16,7 @@ const {
   getStudentNotifications,
   requestMeeting,
   getStudentMeetings,
+  respondToTeacherMeeting,
 } = require("../controllers/studentController.js");
 const {
   isAuthenticated,
@@ -26,10 +28,18 @@ const router = express.Router();
 const teams = require("../controllers/teamController.js");
 router.get("/groups", isAuthenticated, isAuthorized("Student"), teams.listTeams);
 router.post("/groups", isAuthenticated, isAuthorized("Student"), teams.createTeam);
+router.patch("/groups/:id/resubmit", isAuthenticated, isAuthorized("Student"), teams.resubmitTeamForReview);
 router.post("/groups/:id/invites", isAuthenticated, isAuthorized("Student"), teams.inviteStudent);
 router.patch("/groups/:id/invites/respond", isAuthenticated, isAuthorized("Student"), teams.respondInvite);
 router.patch("/groups/:id/leader", isAuthenticated, isAuthorized("Student"), teams.updateLeader);
 router.post("/groups/:id/proposal", isAuthenticated, isAuthorized("Student"), teams.submitTeamProposal);
+
+router.get(
+  "/projects",
+  isAuthenticated,
+  isAuthorized("Student"),
+  getStudentProjects,
+);
 
 router.get(
   "/project",
@@ -113,6 +123,7 @@ router.get(
 
 router.get("/meetings", isAuthenticated, isAuthorized("Student"), getStudentMeetings);
 router.post("/meetings", isAuthenticated, isAuthorized("Student"), requestMeeting);
+router.patch("/meetings/:meetingId", isAuthenticated, isAuthorized("Student"), respondToTeacherMeeting);
 
 router.get(
   "/fetch-dashboard-stats",

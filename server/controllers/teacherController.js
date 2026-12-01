@@ -30,12 +30,20 @@ const resolveTeacherFilePath = (storedPath, projectId) => {
 
 const getDashboard = asyncHandler(async (req, res) => {
   const teacherId = req.user._id;
-  const [students, pendingRequests] = await Promise.all([
+  const [assignedStudents, pendingRequests, directlySupervisedProjects] = await Promise.all([
     User.find({ role: "Student", supervisor: teacherId }).select("name email department createdAt").sort({ updatedAt: -1 }).lean(),
     requestService.getPendingRequests(teacherId),
+    Project.find({ team: null, supervisor: teacherId }).select("student").lean(),
   ]);
+  const studentMap = new Map(assignedStudents.map((student) => [String(student._id), student]));
+  const directStudentIds = [...new Set(directlySupervisedProjects.map((project) => String(project.student)))];
+  const directStudents = directStudentIds.length
+    ? await User.find({ _id: { $in: directStudentIds }, role: "Student" }).select("name email department createdAt").lean()
+    : [];
+  directStudents.forEach((student) => studentMap.set(String(student._id), student));
+  const students = [...studentMap.values()].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
   const studentIds = students.map((student) => student._id);
-  const projects = studentIds.length ? await Project.find({ student: { $in: studentIds } })
+  const projects = studentIds.length ? await Project.find({ team: null, $or: [{ student: { $in: studentIds }, supervisor: null }, { supervisor: teacherId }] })
     .select("student title status deadline files feedback createdAt")
     .populate("student", "name email department")
     .sort({ updatedAt: -1 }).lean() : [];
@@ -70,41 +78,47 @@ const getRequestHistory = asyncHandler(async (req, res) => {
 });
 
 const getAssignedStudents = asyncHandler(async (req, res) => {
-  const students = await User.find({ role: "Student", supervisor: req.user._id })
-    .select("name email department createdAt rollNo team")
-    .sort({ name: 1 })
-    .lean();
+  const [assignedStudents, supervisedProjects] = await Promise.all([
+    User.find({ role: "Student", supervisor: req.user._id }).select("name email department createdAt rollNo team supervisor").sort({ name: 1 }).lean(),
+    Project.find({ team: null, supervisor: req.user._id }).select("student title description status deadline files feedback createdAt updatedAt supervisor").lean(),
+  ]);
+  const studentMap = new Map(assignedStudents.map((student) => [String(student._id), student]));
+  const projectStudentIds = [...new Set(supervisedProjects.map((project) => String(project.student)))];
+  const additionalStudents = projectStudentIds.length
+    ? await User.find({ _id: { $in: projectStudentIds }, role: "Student" }).select("name email department createdAt rollNo team supervisor").lean()
+    : [];
+  additionalStudents.forEach((student) => studentMap.set(String(student._id), student));
+  const students = [...studentMap.values()].sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
   const studentIds = students.map((student) => student._id);
-  const projects = studentIds.length ? await Project.find({ student: { $in: studentIds } })
-    .select("student title description status deadline files feedback createdAt updatedAt")
+  const projects = studentIds.length ? await Project.find({ student: { $in: studentIds }, team: null, $or: [{ supervisor: req.user._id }, { supervisor: null }] })
+    .select("student title description status deadline files feedback createdAt updatedAt supervisor")
     .populate("feedback.supervisorId", "name")
     .sort({ createdAt: -1 })
     .lean() : [];
-  const latestProjectByStudent = new Map();
-  for (const project of projects) {
-    const studentId = String(project.student);
-    if (!latestProjectByStudent.has(studentId)) latestProjectByStudent.set(studentId, project);
-  }
-  const roster = students.map((student) => {
-    const project = latestProjectByStudent.get(String(student._id));
-    const latestFeedback = project?.feedback?.length
-      ? [...project.feedback].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0]
-      : null;
-    return {
-      ...student,
-      project: project ? {
-        _id: project._id,
-        title: project.title,
-        description: project.description,
-        status: project.status,
-        deadline: project.deadline,
-        createdAt: project.createdAt,
-        updatedAt: project.updatedAt,
-        fileCount: project.files?.length || 0,
-        feedbackCount: project.feedback?.length || 0,
-        latestFeedback,
-      } : null,
-    };
+  const roster = students.flatMap((student) => {
+    const studentProjects = projects.filter((project) => String(project.student) === String(student._id));
+    if (!studentProjects.length) return [{ ...student, project: null, rosterKey: `${student._id}-none` }];
+    return studentProjects.map((project) => {
+        const latestFeedback = project.feedback?.length
+          ? [...project.feedback].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0]
+          : null;
+        return {
+          ...student,
+          rosterKey: `${student._id}-${project._id}`,
+          project: {
+            _id: project._id,
+            title: project.title,
+            description: project.description,
+            status: project.status,
+            deadline: project.deadline,
+            createdAt: project.createdAt,
+            updatedAt: project.updatedAt,
+            fileCount: project.files?.length || 0,
+            feedbackCount: project.feedback?.length || 0,
+            latestFeedback,
+          },
+        };
+    });
   });
   res.status(200).json({ success: true, data: { students: roster, total: roster.length } });
 });
@@ -142,8 +156,35 @@ const addProjectFeedback = asyncHandler(async (req, res, next) => {
 });
 
 const getTeacherMeetings = asyncHandler(async (req, res) => {
-  const meetings = await MeetingRequest.find({ supervisor: req.user._id }).populate("student", "name email department").populate("project", "title").sort({ status: 1, requestedAt: 1 }).lean();
+  const meetings = await MeetingRequest.find({ supervisor: req.user._id }).populate("student", "name email department rollNo").populate("project", "title").sort({ status: 1, requestedAt: 1 }).lean();
   res.status(200).json({ success: true, data: { meetings } });
+});
+
+const createTeacherMeetingRequest = asyncHandler(async (req, res, next) => {
+  const { studentId, projectId } = req.body;
+  const startAt = new Date(req.body.startAt);
+  const endAt = new Date(req.body.endAt);
+  const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
+  const location = typeof req.body.location === "string" ? req.body.location.trim() : "";
+  if (!mongoose.isValidObjectId(studentId) || !mongoose.isValidObjectId(projectId)) return next(new ErrorHandler("Choose an assigned student and their project", 400));
+  if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || startAt <= new Date() || endAt <= startAt || endAt - startAt > 12 * 60 * 60 * 1000) return next(new ErrorHandler("Choose a future meeting date and a valid time range (up to 12 hours)", 400));
+  if (message.length > 500) return next(new ErrorHandler("Meeting note cannot exceed 500 characters", 400));
+  if (location.length > 300) return next(new ErrorHandler("Meeting location or link cannot exceed 300 characters", 400));
+  const [student, project] = await Promise.all([
+    User.findOne({ _id: studentId, role: "Student" }).select("_id name email supervisor"),
+    Project.findOne({ _id: projectId, team: null, student: studentId }).select("_id title student teamMembers supervisor"),
+  ]);
+  const projectAssignedToTeacher = project && (String(project.supervisor || "") === String(req.user._id) || (!project.supervisor && String(student?.supervisor || "") === String(req.user._id)));
+  if (!student || !projectAssignedToTeacher) return next(new ErrorHandler("You can only invite a student assigned to you for one of your projects", 403));
+  const request = await MeetingRequest.create({ student: studentId, supervisor: req.user._id, project: projectId, requestedAt: startAt, startAt, endAt, direction: "teacher_to_student", message, location });
+  const timeZone = process.env.REMINDER_TIMEZONE || "Asia/Kolkata";
+  const time = `${startAt.toLocaleString("en-IN", { timeZone })} to ${endAt.toLocaleString("en-IN", { timeZone })} (${timeZone})`;
+  const notificationMessage = `${req.user.name} invited you to meet about '${project.title}' on ${time}.${location ? ` Location/link: ${location}.` : ""}${message ? ` ${message}` : ""}`;
+  try { await notificationService.notifyUser(student._id, notificationMessage, "meeting", "/student/meetings", "medium"); }
+  catch (error) { console.error("Meeting invitation notification failed:", error.message); }
+  sendProjectEmail(student, `Meeting invitation: ${project.title}`, notificationMessage, "/student/meetings")
+    .catch((error) => console.error("Meeting invitation email failed:", error.message));
+  res.status(201).json({ success: true, data: { meeting: request }, message: "Meeting invitation sent" });
 });
 
 const respondToMeeting = asyncHandler(async (req, res, next) => {
@@ -154,7 +195,7 @@ const respondToMeeting = asyncHandler(async (req, res, next) => {
   if (!["accepted", "rejected"].includes(action)) return next(new ErrorHandler("Choose accept or decline", 400));
   if (responseMessage.length > 500) return next(new ErrorHandler("Response note cannot exceed 500 characters", 400));
   const request = await MeetingRequest.findOneAndUpdate(
-    { _id: meetingId, supervisor: req.user._id, status: "pending" },
+    { _id: meetingId, supervisor: req.user._id, direction: { $ne: "teacher_to_student" }, status: "pending" },
     { $set: { status: action, responseMessage, respondedAt: new Date() } },
     { new: true, runValidators: true },
   ).populate("student", "name email").populate("project", "title");
@@ -185,6 +226,31 @@ const updateAssignedProjectDeadline = asyncHandler(async (req, res, next) => {
   await project.save();
   await project.populate("student", "name email department");
   res.status(200).json({ success: true, data: { project }, message: "Project deadline updated successfully" });
+});
+
+const reviewAssignedProject = asyncHandler(async (req, res, next) => {
+  const { projectId } = req.params;
+  const status = req.body.status;
+  const remarks = typeof req.body.remarks === "string" ? req.body.remarks.trim() : "";
+  if (!mongoose.isValidObjectId(projectId)) return next(new ErrorHandler("Please provide a valid project ID", 400));
+  if (!["approved", "rejected", "completed"].includes(status)) return next(new ErrorHandler("Choose a valid project status", 400));
+  if (remarks.length > 750) return next(new ErrorHandler("Review notes cannot exceed 750 characters", 400));
+  if (status === "rejected" && !remarks) return next(new ErrorHandler("Add a reason when requesting changes", 400));
+  const project = await Project.findOne({ _id: projectId, team: null }).populate("student", "name email");
+  if (!project) return next(new ErrorHandler("Project not found", 404));
+  const authorized = String(project.supervisor || "") === String(req.user._id) || await User.exists({ _id: project.student?._id || project.student, role: "Student", supervisor: req.user._id });
+  if (!authorized) return next(new ErrorHandler("You can only review individual proposals assigned to you", 403));
+  project.status = status;
+  project.remarks = status === "rejected" ? remarks : "";
+  await project.save();
+  const message = status === "rejected"
+    ? `Your project proposal '${project.title}' needs changes. ${remarks}`
+    : `Your project proposal '${project.title}' was ${status}.`;
+  try { await notificationService.notifyUser(project.student._id || project.student, message, status === "rejected" ? "rejection" : "approval", "/student/submit-proposal", "medium"); }
+  catch (error) { console.error("Project review notification failed:", error.message); }
+  sendProjectEmail(project.student, status === "approved" ? "Project proposal approved" : "Project proposal update", message, "/student/submit-proposal")
+    .catch((error) => console.error("Project review email failed:", error.message));
+  res.status(200).json({ success: true, data: { project }, message: `Project ${status}` });
 });
 
 const getAssignedFiles = asyncHandler(async (req, res) => {
@@ -313,4 +379,4 @@ const respondToRequest = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, data: { request }, message: `Request ${action}ed successfully` });
 });
 
-module.exports = { getDashboard, getAssignedStudents, updateAssignedProjectDeadline, addProjectFeedback, getTeacherMeetings, respondToMeeting, getAssignedFiles, downloadAssignedFile, viewAssignedFile, getPendingRequests, getRequestHistory, respondToRequest };
+module.exports = { getDashboard, getAssignedStudents, updateAssignedProjectDeadline, reviewAssignedProject, addProjectFeedback, getTeacherMeetings, createTeacherMeetingRequest, respondToMeeting, getAssignedFiles, downloadAssignedFile, viewAssignedFile, getPendingRequests, getRequestHistory, respondToRequest };

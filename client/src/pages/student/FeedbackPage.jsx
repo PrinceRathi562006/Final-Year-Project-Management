@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import {
   ArrowLeft,
@@ -44,8 +44,11 @@ function toDateTime(value) {
 
 export default function FeedbackPage() {
   const dispatch = useDispatch();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedProjectId = searchParams.get("projectId");
   const {
     project,
+    projects = [],
     isLoadingProject,
     projectError,
     feedback = [],
@@ -55,8 +58,8 @@ export default function FeedbackPage() {
   } = useSelector((state) => state.student || {});
 
   useEffect(() => {
-    dispatch(fetchStudentProject());
-  }, [dispatch]);
+    dispatch(fetchStudentProject(selectedProjectId || undefined));
+  }, [dispatch, selectedProjectId]);
 
   useEffect(() => {
     if (project?._id) dispatch(fetchStudentFeedback(project._id));
@@ -79,11 +82,12 @@ export default function FeedbackPage() {
 
         {isLoading && <div className="student-feedback__state" role="status"><LoaderCircle className="student-feedback__spin" size={18} /> Loading your feedback…</div>}
 
-        {!isLoading && projectError && <div className="student-feedback__message student-feedback__message--error" role="alert"><CircleHelp size={17} /><span>{projectError}</span><button type="button" onClick={() => dispatch(fetchStudentProject())}><RefreshCw size={13} /> Try again</button></div>}
+        {!isLoading && projectError && <div className="student-feedback__message student-feedback__message--error" role="alert"><CircleHelp size={17} /><span>{projectError}</span><button type="button" onClick={() => dispatch(fetchStudentProject(selectedProjectId || undefined))}><RefreshCw size={13} /> Try again</button></div>}
 
         {!isLoading && !projectError && !project && <section className="student-feedback__empty"><span><GraduationCap size={21} /></span><small>NO PROJECT YET</small><h2>Feedback starts with an idea.</h2><p>Once you submit a project proposal, your supervisor’s notes will be collected here.</p><Link to="/student/submit-proposal">Create a proposal <ArrowUpRight size={14} /></Link></section>}
 
         {!isLoading && project && <>
+          {projects.length > 1 && <label className="student-feedback__project-select">Choose a project<select value={project._id} onChange={(event) => setSearchParams({ projectId: event.target.value })}>{projects.map((item) => <option key={item._id} value={item._id}>{item.title} · {item.supervisor?.name || "Supervisor"}</option>)}</select></label>}
           <section className="student-feedback__project"><span className="student-feedback__project-icon"><BookOpen size={17} /></span><div><small>FEEDBACK FOR</small><strong>{displayedProject?.title || project.title}</strong></div><span className="student-feedback__project-count">{feedback.length} {feedback.length === 1 ? "NOTE" : "NOTES"}</span></section>
 
           {feedbackError && <div className="student-feedback__message student-feedback__message--error" role="alert"><CircleHelp size={17} /><span>{feedbackError}</span><button type="button" onClick={() => dispatch(fetchStudentFeedback(project._id))}><RefreshCw size={13} /> Try again</button></div>}

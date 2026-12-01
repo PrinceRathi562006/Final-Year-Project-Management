@@ -51,6 +51,7 @@ const projectSchema = new mongoose.Schema({
                 enum: ["local", "cloudinary"],
                 default: "local",
             },
+            cloudinaryDeliveryType: { type: String, enum: ["upload", "authenticated"], default: "upload" },
             cloudinaryPublicId: String,
             cloudinaryResourceType: String,
             originalName: {
@@ -112,6 +113,15 @@ const projectSchema = new mongoose.Schema({
 projectSchema.index({student: 1});
 projectSchema.index({supervisor: 1});
 projectSchema.index({status: 1});
+projectSchema.set("toJSON", { transform: (_document, value) => {
+    for (const file of value.files || []) {
+        delete file.fileUrl;
+        delete file.cloudinaryPublicId;
+        delete file.cloudinaryResourceType;
+        delete file.cloudinaryDeliveryType;
+    }
+    return value;
+} });
 
 const Project = mongoose.models.Project || mongoose.model("Project", projectSchema);
 module.exports = Project;

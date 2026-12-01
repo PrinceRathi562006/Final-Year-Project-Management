@@ -38,21 +38,22 @@ async function sendDeadlineReminders(now = new Date(), timeZone = REMINDER_TIMEZ
     const dueEnd = zonedMidnight(followingDay.getUTCFullYear(), followingDay.getUTCMonth() + 1, followingDay.getUTCDate(), timeZone);
 
     const [projectDeadlines, scheduledDeadlines] = await Promise.all([
-      Project.find({ status: { $in: ["pending", "approved"] }, deadline: { $gte: dueStart, $lt: dueEnd } }).select("_id title student").lean(),
-      Deadline.find({ dueDate: { $gte: dueStart, $lt: dueEnd } }).select("_id name project").populate("project", "student title").lean(),
+      Project.find({ status: { $in: ["pending", "approved"] }, deadline: { $gte: dueStart, $lt: dueEnd } }).select("_id title student teamMembers").lean(),
+      Deadline.find({ dueDate: { $gte: dueStart, $lt: dueEnd } }).select("_id name project").populate("project", "student teamMembers title").lean(),
     ]);
 
     for (const project of projectDeadlines) {
-      operations.push({ updateOne: {
-        filter: { user: project.student, reminderKey: `project:${project._id}:${days}d` },
-        update: { $setOnInsert: { user: project.student, message: reminderMessage(project.title, days), type: "deadline", link: "/student", priority: days === 1 ? "high" : "medium", reminderKey: `project:${project._id}:${days}d` } },
+      const recipients = project.teamMembers?.length ? project.teamMembers.map(String) : [String(project.student)];
+      for (const userId of new Set(recipients)) operations.push({ updateOne: {
+        filter: { user: userId, reminderKey: `project:${project._id}:${days}d` },
+        update: { $setOnInsert: { user: userId, message: reminderMessage(project.title, days), type: "deadline", link: "/student", priority: days === 1 ? "high" : "medium", reminderKey: `project:${project._id}:${days}d` } },
         upsert: true,
       } });
     }
 
     for (const deadline of scheduledDeadlines) {
-      const linkedStudent = deadline.project?.student;
-      const recipients = linkedStudent ? [String(linkedStudent)] : students.map((student) => String(student._id));
+      const linkedStudents = deadline.project?.teamMembers?.length ? deadline.project.teamMembers.map(String) : deadline.project?.student ? [String(deadline.project.student)] : [];
+      const recipients = linkedStudents.length ? linkedStudents : students.map((student) => String(student._id));
       for (const userId of recipients) {
         const reminderKey = `deadline:${deadline._id}:${days}d`;
         const projectTitle = deadline.project?.title;

@@ -6,23 +6,20 @@ import { toast } from "react-toastify";
 import {
   ArrowRight,
   BookOpen,
-  Check,
   CircleHelp,
-  Clock3,
   FileText,
   Lightbulb,
-  RotateCcw,
   Send,
   Sparkles,
 } from "lucide-react";
 import {
   clearProposalError,
-  fetchStudentProject,
+  fetchAvailableSupervisors,
+  fetchStudentProjects,
   submitProposal,
 } from "../../store/slices/studentSlice";
 import "./SubmitProposal.css";
 
-const MotionArticle = motionComponents.article;
 const MotionSection = motionComponents.section;
 const MotionDiv = motionComponents.div;
 
@@ -33,70 +30,27 @@ const statusCopy = {
   pending: {
     label: "Under review",
     detail: "Your proposal is with the project office for review. You can submit another proposal after this one is rejected; if it’s approved, you can continue developing this project.",
-    icon: Clock3,
   },
   approved: {
     label: "Approved",
     detail: "Your idea is approved. You can move on to the next steps.",
-    icon: Check,
   },
   rejected: {
     label: "Changes requested",
     detail: "Review the feedback, refine your idea, and submit a new version.",
-    icon: RotateCcw,
   },
   completed: {
     label: "Completed",
     detail: "This project has been marked complete.",
-    icon: Check,
   },
 };
-
-function ProposalStatus({ project, onStartNew }) {
-  const status = statusCopy[project.status] || statusCopy.pending;
-  const StatusIcon = status.icon;
-
-  return (
-    <MotionArticle
-      className={`proposal-status proposal-status--${project.status || "pending"}`}
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45 }}
-    >
-      <div className="proposal-status__topline">
-        <span className="proposal-status__icon"><StatusIcon size={19} /></span>
-        <span className="proposal-status__eyebrow">CURRENT PROPOSAL</span>
-        <span className="proposal-status__badge"><i />{status.label}</span>
-      </div>
-      <h2>{project.title}</h2>
-      <p className={`proposal-status__reminder${project.status === "pending" ? " is-pending" : ""}`}>{status.detail}</p>
-      <div className="proposal-status__description">{project.description}</div>
-      {project.status === "rejected" && project.remarks && <div className="proposal-status__remarks"><strong>Changes requested</strong><p>{project.remarks}</p></div>}
-      <div className="proposal-status__meta">
-        <span><BookOpen size={14} /> Submitted {project.createdAt ? new Date(project.createdAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "recently"}</span>
-        {project.supervisor?.name && <span>Guide Â· {project.supervisor.name}</span>}
-      </div>
-      {project.status === "rejected" && (
-        <div className="proposal-status__actions">
-          <p>You can submit a revised proposal when youâ€™re ready.</p>
-          <button type="button" onClick={onStartNew}><RotateCcw size={15} /> Start a new proposal</button>
-        </div>
-      )}
-      {project.status === "approved" && (
-        <div className="proposal-status__actions">
-          <p>Your next step is to share supporting material.</p>
-          <Link to="/student/upload-files">Go to file uploads <ArrowRight size={15} /></Link>
-        </div>
-      )}
-    </MotionArticle>
-  );
-}
 
 export default function SubmitProposal() {
   const dispatch = useDispatch();
   const reducedMotion = useReducedMotion();
   const {
-    project,
+    projects,
+    supervisors,
     isLoadingProject,
     isSubmittingProposal,
     projectError,
@@ -105,40 +59,36 @@ export default function SubmitProposal() {
   const { authUser } = useSelector((state) => state.auth);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [supervisorId, setSupervisorId] = useState("");
   const [attempted, setAttempted] = useState(false);
 
   useEffect(() => {
-    dispatch(fetchStudentProject());
+    dispatch(fetchStudentProjects());
+    dispatch(fetchAvailableSupervisors());
   }, [dispatch]);
 
-  const canStartNew = !project || project.status === "rejected";
   const titleError = attempted && !title.trim() ? "Add a title for your idea." : "";
   const descriptionError = attempted && !description.trim()
     ? "Describe the problem and what you hope to build."
     : "";
 
-  const focusProposalForm = () => {
-    document.getElementById("proposal-form")?.scrollIntoView({
-      behavior: reducedMotion ? "auto" : "smooth",
-      block: "start",
-    });
-    window.setTimeout(() => document.getElementById("proposal-title")?.focus(), reducedMotion ? 0 : 350);
-  };
-
   const handleSubmit = async (event) => {
     event.preventDefault();
     setAttempted(true);
     dispatch(clearProposalError());
-    if (!title.trim() || !description.trim()) return;
+    if (!title.trim() || !description.trim() || !supervisorId) return;
 
     try {
       await dispatch(submitProposal({
         title: title.trim(),
         description: description.trim(),
+        supervisorId,
       })).unwrap();
       setTitle("");
       setDescription("");
+      setSupervisorId("");
       setAttempted(false);
+      dispatch(fetchStudentProjects());
       toast.success("Your proposal has been submitted.");
     } catch {
       // Redux exposes the API message beside the form so it remains available
@@ -184,17 +134,16 @@ export default function SubmitProposal() {
             ) : projectError ? (
               <div className="proposal-message proposal-message--error" role="alert">
                 <CircleHelp size={18} /><span>{projectError}</span>
-                <button type="button" onClick={() => dispatch(fetchStudentProject())}>Try again</button>
+                <button type="button" onClick={() => dispatch(fetchStudentProjects())}>Try again</button>
               </div>
-            ) : project && !canStartNew ? (
-              <ProposalStatus project={project} onStartNew={focusProposalForm} />
             ) : (
               <>
-                {project?.status === "rejected" && <ProposalStatus project={project} onStartNew={focusProposalForm} />}
+                {projects?.length > 0 && <section className="proposal-register" aria-label="Submitted proposals"><div className="proposal-register__heading"><span>YOUR PROJECT REGISTER</span><strong>{projects.length} {projects.length === 1 ? "proposal" : "proposals"}</strong></div>{projects.map((item, index) => <article className="proposal-register__item" key={item._id}><div><span>PROJECT / {String(projects.length - index).padStart(2, "0")}</span><strong>{item.title}</strong><small>{item.supervisor?.name || "Supervisor not listed"}{item.team ? " · Group project" : ""}</small></div><span className={`proposal-status__badge proposal-status__badge--${item.status}`}>{statusCopy[item.status]?.label || item.status}</span><p>{item.description}</p>{item.status === "rejected" && item.remarks && <p className="proposal-register__remarks">Changes requested: {item.remarks}</p>}<nav><Link to={`/student/upload-files?projectId=${item._id}`}>Project files <ArrowRight size={13} /></Link><Link to={`/student/feedback?projectId=${item._id}`}>Feedback <ArrowRight size={13} /></Link></nav></article>)}</section>}
                 <AnimatePresence>
                   {proposalError && <MotionDiv className="proposal-message proposal-message--error" role="alert" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}><CircleHelp size={18} /><span>{proposalError}</span></MotionDiv>}
                 </AnimatePresence>
                 <form className="proposal-form" onSubmit={handleSubmit} noValidate>
+                  <label className="proposal-field" htmlFor="proposal-supervisor"><span>Project supervisor <i>Required</i></span><select id="proposal-supervisor" required value={supervisorId} onChange={(event) => setSupervisorId(event.target.value)}><option value="">Choose a supervisor for this proposal</option>{supervisors.map((supervisor) => <option value={supervisor._id} key={supervisor._id}>{supervisor.name}{supervisor.department ? ` · ${supervisor.department}` : ""}</option>)}</select><small>Choose a supervisor for each proposal. Separate projects can have different supervisors.</small></label>
                   <label className={`proposal-field${titleError ? " is-invalid" : ""}`} htmlFor="proposal-title">
                     <span>Working title <i>Required</i></span>
                     <input

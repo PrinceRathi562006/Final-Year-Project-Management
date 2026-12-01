@@ -49,52 +49,56 @@ const resolveProjectFilePath = (storedPath, projectId) => {
 
 const getStudentProject = asyncHandler(async (req, res, next) => {
   const studentId = req.user._id;
-
-  const project = await projectService.getProjectByStudent(studentId);
+  const projects = await projectService.getProjectsByStudent(studentId);
+  const project = req.query.projectId
+    ? projects.find((entry) => String(entry._id) === String(req.query.projectId)) || null
+    : projects[0] || null;
 
   if (!project) {
     return res.status(200).json({
       success: true,
-      data: { project: null },
+      data: { project: null, projects: [] },
       message: "No project found for this student",
     });
   }
   await project.populate("files.uploadedBy", "name rollNo");
   res.status(200).json({
     success: true,
-    data: { project },
+    data: { project, projects },
   });
+});
+
+const getStudentProjects = asyncHandler(async (req, res) => {
+  const projects = await projectService.getProjectsByStudent(req.user._id);
+  await Promise.all(projects.map((project) => project.populate("files.uploadedBy", "name rollNo")));
+  res.status(200).json({ success: true, data: { projects } });
 });
 
 const submitProposal = asyncHandler(async (req, res, next) => {
   const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
   const description = typeof req.body.description === "string" ? req.body.description.trim() : "";
   const studentId = req.user._id;
-  if (req.user.team) return next(new ErrorHandler("Submit proposals from your group workspace so the project is shared with your team", 400));
-
   if (!title || title.length > 200 || !description || description.length > 2000) {
     return next(new ErrorHandler("Provide a title (up to 200 characters) and description (up to 2000 characters)", 400));
   }
 
-  const existingProject = await projectService.getProjectByStudent(studentId);
+  const supervisorId = req.body.supervisorId;
+  if (!supervisorId || !mongoose.isValidObjectId(supervisorId)) return next(new ErrorHandler("Choose a supervisor for this proposal", 400));
+  const supervisor = await User.findOne({ _id: supervisorId, role: "Teacher" }).select("_id");
+  if (!supervisor) return next(new ErrorHandler("Choose a valid supervisor", 400));
 
-  if (existingProject && existingProject.status !== "rejected") {
-    return next(
-      new ErrorHandler(
-        "You already have an active project. You can only submit a new proposal if the previous one was rejected.",
-        400,
-      ),
-    );
-  }
+  const existingProject = await Project.findOne({ student: studentId, team: null, supervisor: supervisorId, status: { $in: ["pending", "approved"] } });
+  if (existingProject) return next(new ErrorHandler("You already have an active proposal with this supervisor. Choose another supervisor.", 409));
 
   const projectData = {
     student: studentId,
     title,
     description,
+    supervisor: supervisorId,
   };
   const project = await projectService.createProject(projectData);
 
-  await User.findByIdAndUpdate(studentId, { project: project._id });
+  await User.updateOne({ _id: studentId, $or: [{ project: null }, { project: { $exists: false } }] }, { $set: { project: project._id } });
 
   res.status(201).json({
     success: true,
@@ -237,6 +241,11 @@ const deleteProjectFile = asyncHandler(async (req, res, next) => {
   if (!projectFile) {
     return next(new ErrorHandler("Project file not found", 404));
   }
+  const isUploader = String(projectFile.uploadedBy || "") === String(studentId);
+  const isIndividualOwner = !project.team && String(project.student?._id || project.student) === String(studentId);
+  const Team = require("../models/team.js");
+  const isTeamLeader = project.team && await Team.exists({ _id: project.team, leader: studentId });
+  if (!isUploader && !isIndividualOwner && !isTeamLeader) return next(new ErrorHandler("Only the file uploader or team leader can delete this file", 403));
   const hasNewerVersion = project.files.some((entry) => entry.category === projectFile.category
     && entry.originalName.toLowerCase() === projectFile.originalName.toLowerCase()
     && Number(entry.version || 1) > Number(projectFile.version || 1));
@@ -367,11 +376,9 @@ const getSupervisorRequest = asyncHandler(async (req, res) => {
 
 const getDashboardStats = asyncHandler(async (req, res, next) => {
   const studentId = req.user._id;
-
-  const project = await Project.findOne({ $or: [{ student: studentId }, { teamMembers: studentId }] })
-    .sort({ createdAt: -1 })
-    .populate("supervisor", "name")
-    .lean();
+  const projects = await Project.find({ $or: [{ student: studentId }, { teamMembers: studentId }] })
+    .sort({ createdAt: -1 }).populate("supervisor", "name").lean();
+  const project = projects[0] || null;
 
   const now = new Date();
   const deadlineFilter = { dueDate: { $gte: now }, $or: [{ project: null }] };
@@ -386,9 +393,8 @@ const getDashboardStats = asyncHandler(async (req, res, next) => {
     title: deadline.name,
     deadline: deadline.dueDate,
   }));
-  if (project?.deadline && new Date(project.deadline) >= now) {
-    upcomingDeadlines.push({ _id: `${project._id}-deadline`, title: project.title, deadline: project.deadline });
-  }
+  projects.filter((item) => item.deadline && new Date(item.deadline) >= now)
+    .forEach((item) => upcomingDeadlines.push({ _id: `${item._id}-deadline`, title: item.title, deadline: item.deadline }));
   upcomingDeadlines.sort((a, b) => new Date(a.deadline) - new Date(b.deadline));
   upcomingDeadlines.splice(3);
 
@@ -413,6 +419,7 @@ const getDashboardStats = asyncHandler(async (req, res, next) => {
     message: "Dashboard stats fetched successfully",
     data: {
       project,
+      projects,
       upcomingDeadlines,
       topNotifications,
       feedbackNotifications,
@@ -467,7 +474,9 @@ const requestMeeting = asyncHandler(async (req, res, next) => {
   if (!req.body.requestedAt || Number.isNaN(requestedAt.getTime()) || requestedAt <= new Date()) return next(new ErrorHandler("Choose a meeting time in the future", 400));
   if (message.length > 500) return next(new ErrorHandler("Meeting note cannot exceed 500 characters", 400));
   const student = await User.findById(req.user._id).populate("supervisor", "name email");
-  const project = await projectService.getProjectByStudent(student._id);
+  const project = req.body.projectId
+    ? await Project.findOne({ _id: req.body.projectId, $or: [{ student: student._id }, { teamMembers: student._id }] })
+    : await projectService.getProjectByStudent(student._id);
   if (!project || !["pending", "approved"].includes(project.status)) return next(new ErrorHandler("An active project is required to request a meeting", 400));
   const supervisorId = project.supervisor || student?.supervisor?._id;
   if (!supervisorId) return next(new ErrorHandler("Choose a supervisor before requesting a meeting", 400));
@@ -483,8 +492,29 @@ const getStudentMeetings = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: { meetings } });
 });
 
+const respondToTeacherMeeting = asyncHandler(async (req, res, next) => {
+  const { meetingId } = req.params;
+  const { action } = req.body;
+  const responseMessage = typeof req.body.responseMessage === "string" ? req.body.responseMessage.trim() : "";
+  if (!mongoose.isValidObjectId(meetingId)) return next(new ErrorHandler("Invalid meeting invitation", 400));
+  if (!["accepted", "rejected"].includes(action)) return next(new ErrorHandler("Choose whether to accept or decline", 400));
+  if (responseMessage.length > 500) return next(new ErrorHandler("Response note cannot exceed 500 characters", 400));
+  const meeting = await MeetingRequest.findOneAndUpdate(
+    { _id: meetingId, student: req.user._id, direction: "teacher_to_student", status: "pending" },
+    { $set: { status: action, responseMessage, respondedAt: new Date() } },
+    { new: true, runValidators: true },
+  ).populate("supervisor", "name email").populate("project", "title");
+  if (!meeting) return next(new ErrorHandler("Pending teacher meeting invitation not found", 404));
+  const message = `${req.user.name} ${action === "accepted" ? "accepted" : "declined"} the meeting invitation for ${new Date(meeting.startAt || meeting.requestedAt).toLocaleString()}.${responseMessage ? ` ${responseMessage}` : ""}`;
+  try { await notificationService.notifyUser(meeting.supervisor._id, message, "meeting", "/teacher/meetings", "medium"); }
+  catch (error) { console.error("Meeting response notification failed:", error.message); }
+  sendProjectEmail(meeting.supervisor, `Meeting invitation ${action}`, message, "/teacher/meetings").catch((error) => console.error("Meeting response email failed:", error.message));
+  res.status(200).json({ success: true, data: { meeting }, message: `Meeting ${action}` });
+});
+
 module.exports = {
   getStudentProject,
+  getStudentProjects,
   submitProposal,
   uploadFiles,
   getProjectFile,
@@ -499,4 +529,5 @@ module.exports = {
   getFeedback,
   requestMeeting,
   getStudentMeetings,
+  respondToTeacherMeeting,
 };

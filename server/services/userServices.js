@@ -20,6 +20,7 @@ const getUserById = async (id) => {
 const deleteUser = async (id) => {
   const session = await User.startSession();
   let deletedUser;
+  const cloudFilesToDelete = [];
 
   try {
     await session.withTransaction(async () => {
@@ -47,18 +48,47 @@ const deleteUser = async (id) => {
           { session },
         );
         const Project = require("../models/project");
+        const Team = require("../models/team");
         const SupervisorRequest = require("../models/supervisorRequest");
         const Notification = require("../models/notification");
         const Deadline = require("../models/deadline");
-        const projects = await Project.find({ student: user._id }).select("_id").session(session);
-        await Project.deleteMany({ student: user._id }, { session });
-        await Deadline.deleteMany({ project: { $in: projects.map((project) => project._id) } }, { session });
+        const MeetingRequest = require("../models/meetingRequest");
+        const individualProjects = await Project.find({ student: user._id, team: null }).select("_id files").session(session);
+        const projectsToDelete = [...individualProjects];
+        for (const project of individualProjects) cloudFilesToDelete.push(...project.files.filter((file) => file.cloudinaryPublicId).map((file) => ({ publicId: file.cloudinaryPublicId, resourceType: file.cloudinaryResourceType || "raw" })));
+        await Project.deleteMany({ _id: { $in: individualProjects.map((project) => project._id) } }, { session });
+        const teams = await Team.find({ members: user._id }).session(session);
+        for (const team of teams) {
+          const remainingMembers = team.members.filter((memberId) => String(memberId) !== String(user._id));
+          await Team.updateOne({ _id: team._id }, { $pull: { members: user._id, invites: { student: user._id } } }, { session });
+          if (!remainingMembers.length) {
+            const project = team.project ? await Project.findById(team.project).select("_id files").session(session) : null;
+            if (project) {
+              projectsToDelete.push(project);
+              cloudFilesToDelete.push(...project.files.filter((file) => file.cloudinaryPublicId).map((file) => ({ publicId: file.cloudinaryPublicId, resourceType: file.cloudinaryResourceType || "raw" })));
+            }
+            await Team.deleteOne({ _id: team._id }, { session });
+          } else {
+            const newLeader = String(team.leader) === String(user._id) ? remainingMembers[0] : team.leader;
+            await Team.updateOne({ _id: team._id }, { $set: { members: remainingMembers, leader: newLeader } }, { session });
+            if (team.project) await Project.updateOne({ _id: team.project }, { $set: { teamMembers: remainingMembers, student: newLeader } }, { session });
+          }
+        }
+        const projectIds = [...new Set(projectsToDelete.map((project) => String(project._id)))];
+        await Project.deleteMany({ _id: { $in: projectIds } }, { session });
+        await Deadline.deleteMany({ project: { $in: projectIds } }, { session });
+        await MeetingRequest.deleteMany({ $or: [{ student: user._id }, { project: { $in: projectIds } }] }, { session });
         await SupervisorRequest.deleteMany({ student: user._id }, { session });
         await Notification.deleteMany({ user: user._id }, { session });
       }
 
       if (user.role === "Teacher") {
         const SupervisorRequest = require("../models/supervisorRequest");
+        const Team = require("../models/team");
+        const admin = await User.findOne({ role: "Admin" }).select("_id").session(session);
+        if (admin) await Team.updateMany({ createdBy: user._id }, { $set: { createdBy: admin._id } }, { session });
+        const MeetingRequest = require("../models/meetingRequest");
+        await MeetingRequest.deleteMany({ supervisor: user._id }, { session });
         await SupervisorRequest.deleteMany({ supervisor: user._id }, { session });
       }
 
@@ -67,6 +97,11 @@ const deleteUser = async (id) => {
     });
   } finally {
     await session.endSession();
+  }
+
+  if (cloudFilesToDelete.length) {
+    const { deleteCloudFile } = require("./cloudStorageService");
+    await Promise.allSettled(cloudFilesToDelete.map(deleteCloudFile));
   }
 
   return deletedUser;
@@ -133,7 +168,7 @@ const assignSupervisor = async (studentId, supervisorId, options = {}) => {
       await student.save({ session });
       const Project = require("../models/project");
       await Project.updateMany(
-        { student: student._id },
+        { student: student._id, team: null, supervisor: null },
         { $set: { supervisor: supervisorId || null } },
         { session },
       );

@@ -6,14 +6,26 @@ const getErrorMessage = (error, fallback) =>
 
 export const fetchStudentProject = createAsyncThunk(
   "student/fetchProject",
-  async (_, thunkAPI) => {
+  async (projectId, thunkAPI) => {
     try {
-      const response = await axiosInstance.get("/student/project");
+      const response = await axiosInstance.get("/student/project", { params: projectId ? { projectId } : {} });
       return response.data.data?.project ?? null;
     } catch (error) {
       return thunkAPI.rejectWithValue(
         getErrorMessage(error, "Could not load your project."),
       );
+    }
+  },
+);
+
+export const fetchStudentProjects = createAsyncThunk(
+  "student/fetchProjects",
+  async (_, thunkAPI) => {
+    try {
+      const response = await axiosInstance.get("/student/projects");
+      return response.data.data?.projects ?? [];
+    } catch (error) {
+      return thunkAPI.rejectWithValue(getErrorMessage(error, "Could not load your projects."));
     }
   },
 );
@@ -153,6 +165,7 @@ export const uploadFiles = uploadProjectFiles;
 
 const initialState = {
   project: null,
+  projects: [],
   files: [],
   supervisors: [],
   dashboardStats: null,
@@ -204,6 +217,7 @@ const studentSlice = createSlice({
       .addCase(fetchStudentProject.fulfilled, (state, action) => {
         state.isLoadingProject = false;
         state.project = action.payload;
+        if (action.payload?.projects) state.projects = action.payload.projects;
       })
       .addCase(fetchStudentProject.rejected, (state, action) => {
         state.isLoadingProject = false;
@@ -220,7 +234,16 @@ const studentSlice = createSlice({
         state.isLoadingDashboardStats = false;
         state.dashboardStats = action.payload;
         state.project = action.payload.project ?? null;
+        state.projects = action.payload.projects ?? (action.payload.project ? [action.payload.project] : []);
       })
+      .addCase(fetchStudentProjects.fulfilled, (state, action) => {
+        state.isLoadingProject = false;
+        state.projectError = null;
+        state.projects = action.payload;
+        state.project = action.payload[0] ?? null;
+      })
+      .addCase(fetchStudentProjects.pending, (state) => { state.isLoadingProject = true; state.projectError = null; })
+      .addCase(fetchStudentProjects.rejected, (state, action) => { state.isLoadingProject = false; state.projectError = action.payload || "Could not load your projects."; })
       .addCase(fetchStudentDashboardStats.rejected, (state, action) => {
         state.isLoadingProject = false;
         state.isLoadingDashboardStats = false;
@@ -248,7 +271,10 @@ const studentSlice = createSlice({
       })
       .addCase(submitProposal.fulfilled, (state, action) => {
         state.isSubmittingProposal = false;
-        state.project = action.payload;
+        if (action.payload) {
+          state.project = action.payload;
+          state.projects = [action.payload, ...state.projects.filter((project) => project._id !== action.payload._id)];
+        }
       })
       .addCase(submitProposal.rejected, (state, action) => {
         state.isSubmittingProposal = false;
