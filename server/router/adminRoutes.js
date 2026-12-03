@@ -28,6 +28,7 @@ const router = express.Router();
 const teams = require("../controllers/teamController.js");
 router.get("/groups", isAuthenticated, isAuthorized("Admin"), teams.listTeams);
 router.get("/group-categories", isAuthenticated, isAuthorized("Admin"), teams.listGroupCategories);
+router.post("/group-categories/:categoryId/subcategories", isAuthenticated, isAuthorized("Admin"), teams.createGroupSubcategory);
 router.post("/group-categories", isAuthenticated, isAuthorized("Admin"), teams.createGroupCategory);
 router.patch("/group-categories/:categoryId", isAuthenticated, isAuthorized("Admin"), teams.updateGroupCategory);
 router.delete("/group-categories/:categoryId", isAuthenticated, isAuthorized("Admin"), teams.deleteGroupCategory);

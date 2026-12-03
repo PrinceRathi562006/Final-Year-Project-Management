@@ -3,6 +3,7 @@ const asyncHandler = require("../middlewares/asyncHandler");
 const { ErrorHandler } = require("../middlewares/error");
 const Team = require("../models/team");
 const GroupCategory = require("../models/groupCategory");
+const GroupSubcategory = require("../models/groupSubcategory");
 const User = require("../models/User");
 const Project = require("../models/project");
 const Notification = require("../models/notification");
@@ -20,6 +21,7 @@ const runTransaction = async (work) => {
 
 const teamDetails = (query) => query
   .populate("category", "name")
+  .populate("subcategory", "name category")
   .populate({ path: "members", select: "name email rollNo department supervisor", populate: { path: "supervisor", select: "name email department" } })
   .populate("leader", "name email rollNo")
   .populate("createdBy", "name email rollNo")
@@ -53,7 +55,7 @@ const listTeams = asyncHandler(async (req, res) => {
 const createTeam = asyncHandler(async (req, res, next) => {
   const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
   if (!name || name.length > 100) return next(new ErrorHandler("Team name must be 1 to 100 characters", 400));
-  const category = await resolveGroupCategory(req.body.category, next);
+  const { category, subcategory } = await resolveGroupClassification(req.body.category, req.body.subcategory);
   if (req.user.team) return next(new ErrorHandler("Leave your current team before creating another", 409));
   const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
   const description = typeof req.body.description === "string" ? req.body.description.trim() : "";
@@ -70,7 +72,7 @@ const createTeam = asyncHandler(async (req, res, next) => {
   if (invitees.length !== inviteRollNos.length) return next(new ErrorHandler("One or more roll numbers do not match a student account", 400));
   if (invitees.some((student) => student.team || String(student._id) === String(req.user._id))) return next(new ErrorHandler("Invitees must be other students who are not already in a group", 409));
   const team = await runTransaction(async (session) => {
-    const [createdTeam] = await Team.create([{ name, category, createdBy: req.user._id, leader: req.user._id, members: [req.user._id], invites: invitees.map((student) => ({ student: student._id })), status: "pending" }], { session });
+    const [createdTeam] = await Team.create([{ name, category, subcategory, createdBy: req.user._id, leader: req.user._id, members: [req.user._id], invites: invitees.map((student) => ({ student: student._id })), status: "pending" }], { session });
     const claimed = await User.findOneAndUpdate({ _id: req.user._id, role: "Student", team: null }, { $set: { team: createdTeam._id } }, { new: true, session });
     if (!claimed) throw new ErrorHandler("Leave your current team before creating another", 409);
     if (title) {
@@ -173,7 +175,7 @@ const submitTeamProposal = asyncHandler(async (req, res, next) => {
 
 const adminCreateTeam = asyncHandler(async (req, res, next) => {
   const name = String(req.body.name || "").trim();
-  const category = await resolveGroupCategory(req.body.category, next);
+  const { category, subcategory } = await resolveGroupClassification(req.body.category, req.body.subcategory);
   const ids = Array.isArray(req.body.memberIds) ? Array.from(new Set(req.body.memberIds.map(String))) : [];
   if (!name || !ids.length || ids.some((id) => !mongoose.isValidObjectId(id))) return next(new ErrorHandler("Provide a group name and valid student members", 400));
   const studentQuery = { _id: { $in: ids }, role: "Student" };
@@ -189,7 +191,7 @@ const adminCreateTeam = asyncHandler(async (req, res, next) => {
   const leaderId = req.body.leaderId || ids[0];
   if (!ids.includes(String(leaderId))) return next(new ErrorHandler("The leader must be one of the selected students", 400));
   const team = await runTransaction(async (session) => {
-    const [createdTeam] = await Team.create([{ name, category, createdBy: req.user._id, members: ids, leader: leaderId }], { session });
+    const [createdTeam] = await Team.create([{ name, category, subcategory, createdBy: req.user._id, members: ids, leader: leaderId }], { session });
     const claimed = await User.updateMany({ _id: { $in: ids }, role: "Student", team: null }, { $set: { team: createdTeam._id } }, { session });
     if (claimed.modifiedCount !== ids.length) throw new ErrorHandler("Every selected student must exist and be available", 409);
     if (title) {
@@ -216,7 +218,13 @@ const adminUpdateTeam = asyncHandler(async (req, res, next) => {
   if (!name || name.length > 100) return next(new ErrorHandler("Group name must be 1 to 100 characters", 400));
   team.name = name;
   if (req.body.category !== undefined) {
-    team.category = await resolveGroupCategory(req.body.category, next);
+    const classification = await resolveGroupClassification(req.body.category, req.body.subcategory);
+    team.category = classification.category;
+    team.subcategory = classification.subcategory;
+  } else if (req.body.subcategory !== undefined) {
+    const classification = await resolveGroupClassification(team.category ? String(team.category) : "", req.body.subcategory);
+    team.category = classification.category;
+    team.subcategory = classification.subcategory;
   }
   if (req.body.leaderId) {
     if (!team.members.some((id) => String(id) === String(req.body.leaderId))) return next(new ErrorHandler("Leader must be a group member", 400));
@@ -336,6 +344,25 @@ const resolveGroupCategory = async (categoryId) => {
   return category._id;
 };
 
+const resolveGroupClassification = async (categoryId, subcategoryId) => {
+  const category = await resolveGroupCategory(categoryId);
+  if (!category) {
+    if (subcategoryId) throw new ErrorHandler("Choose a category before selecting a subcategory", 400);
+    return { category: null, subcategory: null };
+  }
+  const subcategories = await GroupSubcategory.find({ category }).select("_id").lean();
+  if (!subcategories.length) {
+    if (subcategoryId) throw new ErrorHandler("This category has no subcategories", 400);
+    return { category, subcategory: null };
+  }
+  if (!subcategoryId || !mongoose.isValidObjectId(subcategoryId)) {
+    throw new ErrorHandler("Choose a subcategory for this category", 400);
+  }
+  const selected = subcategories.find((item) => String(item._id) === String(subcategoryId));
+  if (!selected) throw new ErrorHandler("Selected subcategory does not belong to this category", 400);
+  return { category, subcategory: selected._id };
+};
+
 const migrateLegacyTeamCategories = async ({ teamsCollection = mongoose.connection.collection("teams"), categoryModel = GroupCategory } = {}) => {
   const collection = teamsCollection;
   const legacyTeams = await collection.find({ category: { $type: "string" } }, { projection: { _id: 1, category: 1 } }).toArray();
@@ -365,12 +392,27 @@ const migrateLegacyTeamCategories = async ({ teamsCollection = mongoose.connecti
 
 const listGroupCategories = asyncHandler(async (_req, res) => {
   const categories = await GroupCategory.aggregate([
+    { $lookup: { from: "groupsubcategories", localField: "_id", foreignField: "category", as: "subcategories" } },
     { $lookup: { from: "teams", localField: "_id", foreignField: "category", as: "groups" } },
     { $addFields: { groupCount: { $size: "$groups" } } },
     { $project: { groups: 0 } },
     { $sort: { name: 1 } },
   ]);
   res.json({ success: true, data: { categories } });
+});
+
+const createGroupSubcategory = asyncHandler(async (req, res, next) => {
+  const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
+  if (!name || name.length > 120) return next(new ErrorHandler("Subcategory name must be 1 to 120 characters", 400));
+  if (!mongoose.isValidObjectId(req.params.categoryId)) return next(new ErrorHandler("Invalid category ID", 400));
+  if (!(await GroupCategory.exists({ _id: req.params.categoryId }))) return next(new ErrorHandler("Category not found", 404));
+  try {
+    const subcategory = await GroupSubcategory.create({ name, category: req.params.categoryId, createdBy: req.user._id });
+    return res.status(201).json({ success: true, data: { subcategory }, message: "Subcategory created" });
+  } catch (error) {
+    if (error.code === 11000) return next(new ErrorHandler("A subcategory with this name already exists in this category", 409));
+    throw error;
+  }
 });
 
 const createGroupCategory = asyncHandler(async (req, res, next) => {
@@ -403,8 +445,9 @@ const deleteGroupCategory = asyncHandler(async (req, res, next) => {
   if (!category) return next(new ErrorHandler("Category not found", 404));
   const groupCount = await Team.countDocuments({ category: category._id });
   if (groupCount > 0) return next(new ErrorHandler(`This category is assigned to ${groupCount} group${groupCount === 1 ? "" : "s"}. Reassign those groups before deleting it.`, 409));
+  await GroupSubcategory.deleteMany({ category: category._id });
   await category.deleteOne();
   res.json({ success: true, message: "Category deleted" });
 });
 
-module.exports = { listTeams, createTeam, inviteStudent, respondInvite, updateLeader, submitTeamProposal, adminCreateTeam, adminUpdateTeam, reviewTeamProject, reviewTeam, resubmitTeamForReview, listGroupCategories, createGroupCategory, updateGroupCategory, deleteGroupCategory, migrateLegacyTeamCategories, resolveGroupCategory };
+module.exports = { listTeams, createTeam, inviteStudent, respondInvite, updateLeader, submitTeamProposal, adminCreateTeam, adminUpdateTeam, reviewTeamProject, reviewTeam, resubmitTeamForReview, listGroupCategories, createGroupCategory, updateGroupCategory, deleteGroupCategory, createGroupSubcategory, migrateLegacyTeamCategories, resolveGroupCategory, resolveGroupClassification };

@@ -4,7 +4,7 @@ const mongoose = require("mongoose");
 const GroupCategory = require("../models/groupCategory");
 const { ErrorHandler } = require("../middlewares/error");
 const { isAuthorized } = require("../middlewares/authMiddleware");
-const { resolveGroupCategory, migrateLegacyTeamCategories } = require("../controllers/teamController");
+const { resolveGroupCategory, resolveGroupClassification, migrateLegacyTeamCategories } = require("../controllers/teamController");
 
 test("category trims names, normalizes case, and permits migration records without a user owner", async () => {
   const category = new GroupCategory({ name: "  B.Tech CSE 5th Sem section B student  " });
@@ -22,6 +22,42 @@ test("group category resolver accepts empty, valid and rejects invalid identifie
   GroupCategory.findById = (id) => ({ select: async () => ({ _id: id }) });
   try { assert.equal(String(await resolveGroupCategory(validId)), validId); }
   finally { GroupCategory.findById = original; }
+});
+
+test("group classification allows category-only assignment until subcategories exist", async () => {
+  const categoryId = new mongoose.Types.ObjectId().toString();
+  const originalFindById = GroupCategory.findById;
+  const originalSubcategoryFind = require("../models/groupSubcategory").find;
+  GroupCategory.findById = (id) => ({ select: async () => ({ _id: id }) });
+  const Subcategory = require("../models/groupSubcategory");
+  Subcategory.find = () => ({ select: () => ({ lean: async () => [] }) });
+  try {
+    const classification = await resolveGroupClassification(categoryId, "");
+    assert.equal(String(classification.category), categoryId);
+    assert.equal(classification.subcategory, null);
+  } finally {
+    GroupCategory.findById = originalFindById;
+    Subcategory.find = originalSubcategoryFind;
+  }
+});
+
+test("group classification requires a child and rejects a child from another category", async () => {
+  const categoryId = new mongoose.Types.ObjectId().toString();
+  const validSubcategoryId = new mongoose.Types.ObjectId();
+  const originalFindById = GroupCategory.findById;
+  const Subcategory = require("../models/groupSubcategory");
+  const originalFind = Subcategory.find;
+  GroupCategory.findById = (id) => ({ select: async () => ({ _id: id }) });
+  Subcategory.find = () => ({ select: () => ({ lean: async () => [{ _id: validSubcategoryId }] }) });
+  try {
+    await assert.rejects(resolveGroupClassification(categoryId, ""), (error) => error.statusCode === 400);
+    const valid = await resolveGroupClassification(categoryId, String(validSubcategoryId));
+    assert.equal(String(valid.subcategory), String(validSubcategoryId));
+    await assert.rejects(resolveGroupClassification(categoryId, new mongoose.Types.ObjectId().toString()), (error) => error.statusCode === 400);
+  } finally {
+    GroupCategory.findById = originalFindById;
+    Subcategory.find = originalFind;
+  }
 });
 
 test("legacy category migration converts strings, reuses categories, and clears empty values", async () => {
