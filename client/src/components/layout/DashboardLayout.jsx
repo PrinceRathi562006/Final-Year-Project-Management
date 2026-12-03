@@ -17,6 +17,7 @@ const adminNavigation = [
   { to: "/admin/teachers", label: "Faculty" },
   { to: "/admin/projects", label: "Project atlas" },
   { to: "/admin/groups", label: "Groups" },
+  { to: "/admin/group-categories", label: "Group categories" },
   { to: "/admin/assign-supervisor", label: "Mentor matches" },
   { to: "/admin/deadlines", label: "Milestones" },
 ];
@@ -40,6 +41,7 @@ const teacherNavigation = [
   { to: "/teacher/files", label: "Project files" },
   { to: "/teacher/meetings", label: "Meetings" },
   { to: "/teacher/groups", label: "Groups" },
+  { to: "/teacher/group-categories", label: "Group categories" },
 ];
 
 const DashboardLayout = ({ userRole }) => {
@@ -47,9 +49,9 @@ const DashboardLayout = ({ userRole }) => {
   const [theme, setTheme] = useState(() => window.localStorage.getItem("manage-students-theme") === "light" ? "light" : "dark");
   const location = useLocation();
   const isAdminLanding = userRole === "Admin" && location.pathname === "/admin";
-  const isAdminWorkspace = userRole === "Admin" && /^\/admin\/(students|teachers|assign-supervisor|projects|deadlines|groups)\/?$/.test(location.pathname);
+  const isAdminWorkspace = userRole === "Admin" && /^\/admin\/(students|teachers|assign-supervisor|projects|deadlines|groups|group-categories)\/?$/.test(location.pathname);
   const isStudentWorkspace = userRole === "Student" && /^\/student(?:\/(submit-proposal|upload-files|supervisor|feedback|notifications|profile|meetings|groups))?\/?$/.test(location.pathname);
-  const isTeacherWorkspace = userRole === "Teacher" && /^\/teacher(?:\/(requests|students|files|meetings|groups))?\/?$/.test(location.pathname);
+  const isTeacherWorkspace = userRole === "Teacher" && /^\/teacher(?:\/(requests|students|files|meetings|groups|group-categories))?\/?$/.test(location.pathname);
   const useAdminFrame = isAdminLanding || isAdminWorkspace || isStudentWorkspace || isTeacherWorkspace;
   const { authUser } = useSelector((state) => state.auth);
   const unreadCount = useSelector((state) => state.notification?.unreadCount || 0);

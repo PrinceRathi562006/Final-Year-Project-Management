@@ -30,6 +30,7 @@ router.get("/groups", isAuthenticated, isAuthorized("Admin"), teams.listTeams);
 router.get("/group-categories", isAuthenticated, isAuthorized("Admin"), teams.listGroupCategories);
 router.post("/group-categories", isAuthenticated, isAuthorized("Admin"), teams.createGroupCategory);
 router.patch("/group-categories/:categoryId", isAuthenticated, isAuthorized("Admin"), teams.updateGroupCategory);
+router.delete("/group-categories/:categoryId", isAuthenticated, isAuthorized("Admin"), teams.deleteGroupCategory);
 router.post("/groups", isAuthenticated, isAuthorized("Admin"), teams.adminCreateTeam);
 router.patch("/groups/:id", isAuthenticated, isAuthorized("Admin"), teams.adminUpdateTeam);
 router.patch("/groups/:id/review", isAuthenticated, isAuthorized("Admin"), teams.reviewTeam);

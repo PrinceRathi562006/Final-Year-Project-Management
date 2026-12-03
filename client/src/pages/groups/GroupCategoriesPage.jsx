@@ -48,6 +48,20 @@ export default function GroupCategoriesPage({ role }) {
     }
   };
 
+  const remove = async (category) => {
+    if (category.groupCount > 0) {
+      toast.info("Reassign this category's groups before deleting it");
+      return;
+    }
+    try {
+      await axiosInstance.delete(root + "/group-categories/" + category._id);
+      toast.success("Category deleted");
+      load();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Could not delete category");
+    }
+  };
+
   return <main className="category-page">
     <header><span>GROUP ORGANIZATION</span><h1>Group categories</h1><p>Create reusable categories, then assign them to as many groups as needed.</p></header>
     <form className="category-create" onSubmit={create}>
@@ -56,8 +70,9 @@ export default function GroupCategoriesPage({ role }) {
     </form>
     <section className="category-list"><h2>Available categories <span>{categories.length}</span></h2>
       {loading ? <p>Loading categories...</p> : categories.length ? categories.map((category) => <form className="category-row" key={category._id} onSubmit={(event) => { event.preventDefault(); update(category); }}>
-        <label><span className="sr-only">Category name</span><input required maxLength="120" value={edits[category._id] ?? category.name} onChange={(event) => setEdits((current) => ({ ...current, [category._id]: event.target.value }))} /></label>
+        <label><span className="sr-only">Category name</span><input required maxLength="120" value={edits[category._id] ?? category.name} onChange={(event) => setEdits((current) => ({ ...current, [category._id]: event.target.value }))} /><small>{category.groupCount || 0} {(category.groupCount || 0) === 1 ? "group" : "groups"} assigned</small></label>
         <button type="submit">Save</button>
+        <button type="button" className="category-delete" disabled={category.groupCount > 0} title={category.groupCount > 0 ? "Reassign groups before deleting" : "Delete category"} onClick={() => remove(category)}>Delete</button>
       </form>) : <p>No categories yet. Create one above.</p>}
     </section>
   </main>;

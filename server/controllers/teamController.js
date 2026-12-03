@@ -336,8 +336,8 @@ const resolveGroupCategory = async (categoryId) => {
   return category._id;
 };
 
-const migrateLegacyTeamCategories = async () => {
-  const collection = mongoose.connection.collection("teams");
+const migrateLegacyTeamCategories = async ({ teamsCollection = mongoose.connection.collection("teams"), categoryModel = GroupCategory } = {}) => {
+  const collection = teamsCollection;
   const legacyTeams = await collection.find({ category: { $type: "string" } }, { projection: { _id: 1, category: 1 } }).toArray();
   for (const team of legacyTeams) {
     const label = typeof team.category === "string" ? team.category.trim() : "";
@@ -346,13 +346,17 @@ const migrateLegacyTeamCategories = async () => {
       await collection.updateOne({ _id: team._id }, { $unset: { category: 1 } });
       continue;
     }
-    let category = await GroupCategory.findOne({ normalizedName });
+    let category = await categoryModel.findOne({ normalizedName });
+    if (!category && categoryModel.find) {
+      const existing = await categoryModel.find().select("_id name").lean();
+      category = existing.find((entry) => entry.name.trim().toLocaleLowerCase("en") === normalizedName) || null;
+    }
     if (!category) {
       try {
-        category = await GroupCategory.create({ name: label, normalizedName, createdBy: team._id });
+        category = await categoryModel.create({ name: label, normalizedName });
       } catch (error) {
         if (error.code !== 11000) throw error;
-        category = await GroupCategory.findOne({ normalizedName });
+        category = await categoryModel.findOne({ normalizedName });
       }
     }
     if (category) await collection.updateOne({ _id: team._id }, { $set: { category: category._id } });
@@ -360,7 +364,12 @@ const migrateLegacyTeamCategories = async () => {
 };
 
 const listGroupCategories = asyncHandler(async (_req, res) => {
-  const categories = await GroupCategory.find().sort({ name: 1 });
+  const categories = await GroupCategory.aggregate([
+    { $lookup: { from: "teams", localField: "_id", foreignField: "category", as: "groups" } },
+    { $addFields: { groupCount: { $size: "$groups" } } },
+    { $project: { groups: 0 } },
+    { $sort: { name: 1 } },
+  ]);
   res.json({ success: true, data: { categories } });
 });
 
@@ -389,4 +398,13 @@ const updateGroupCategory = asyncHandler(async (req, res, next) => {
   }
 });
 
-module.exports = { listTeams, createTeam, inviteStudent, respondInvite, updateLeader, submitTeamProposal, adminCreateTeam, adminUpdateTeam, reviewTeamProject, reviewTeam, resubmitTeamForReview, listGroupCategories, createGroupCategory, updateGroupCategory, migrateLegacyTeamCategories };
+const deleteGroupCategory = asyncHandler(async (req, res, next) => {
+  const category = await GroupCategory.findById(req.params.categoryId);
+  if (!category) return next(new ErrorHandler("Category not found", 404));
+  const groupCount = await Team.countDocuments({ category: category._id });
+  if (groupCount > 0) return next(new ErrorHandler(`This category is assigned to ${groupCount} group${groupCount === 1 ? "" : "s"}. Reassign those groups before deleting it.`, 409));
+  await category.deleteOne();
+  res.json({ success: true, message: "Category deleted" });
+});
+
+module.exports = { listTeams, createTeam, inviteStudent, respondInvite, updateLeader, submitTeamProposal, adminCreateTeam, adminUpdateTeam, reviewTeamProject, reviewTeam, resubmitTeamForReview, listGroupCategories, createGroupCategory, updateGroupCategory, deleteGroupCategory, migrateLegacyTeamCategories, resolveGroupCategory };
