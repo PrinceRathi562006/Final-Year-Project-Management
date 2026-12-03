@@ -5,6 +5,9 @@ const { getDashboard, getAssignedStudents, updateAssignedProjectDeadline, review
 const router = express.Router();
 const teams = require("../controllers/teamController.js");
 router.get("/groups", isAuthenticated, isAuthorized("Teacher"), teams.listTeams);
+router.get("/group-categories", isAuthenticated, isAuthorized("Teacher"), teams.listGroupCategories);
+router.post("/group-categories", isAuthenticated, isAuthorized("Teacher"), teams.createGroupCategory);
+router.patch("/group-categories/:categoryId", isAuthenticated, isAuthorized("Teacher"), teams.updateGroupCategory);
 router.post("/groups", isAuthenticated, isAuthorized("Teacher"), teams.adminCreateTeam);
 router.patch("/groups/:id", isAuthenticated, isAuthorized("Teacher"), teams.adminUpdateTeam);
 router.post("/groups/:id/invites", isAuthenticated, isAuthorized("Teacher"), teams.inviteStudent);

@@ -34,6 +34,7 @@ const TeacherMeetingsPage = lazy(() => import("./pages/teacher/TeacherMeetingsPa
 const StudentGroups = lazy(() => import("./pages/student/StudentGroups"));
 const TeacherGroups = lazy(() => import("./pages/teacher/TeacherGroups"));
 const AdminGroups = lazy(() => import("./pages/admin/AdminGroups"));
+const GroupCategoriesPage = lazy(() => import("./pages/groups/GroupCategoriesPage"));
 const WorkspaceTools = lazy(() => import("./pages/WorkspaceTools"));
 import { useDispatch, useSelector } from "react-redux";
 import { getUser } from "./store/slices/authSlice";
@@ -124,6 +125,7 @@ const App = () => {
           <Route path="deadlines" element={<DeadlinesPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="groups" element={<AdminGroups />} />
+          <Route path="group-categories" element={<GroupCategoriesPage role="Admin" />} />
           <Route path="workspace" element={<WorkspaceTools userRole="Admin" />} />
         </Route>
 
@@ -141,6 +143,7 @@ const App = () => {
           <Route path="files" element={<TeacherFiles />} />
           <Route path="meetings" element={<TeacherMeetingsPage />} />
           <Route path="groups" element={<TeacherGroups />} />
+          <Route path="group-categories" element={<GroupCategoriesPage role="Teacher" />} />
           <Route path="workspace" element={<WorkspaceTools userRole="Teacher" />} />
         </Route>
 

@@ -1,7 +1,7 @@
 const mongoose = require("mongoose");
 const teamSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 100 },
-  category: { type: String, trim: true, maxlength: 120, default: "" },
+  category: { type: mongoose.Schema.Types.ObjectId, ref: "GroupCategory", default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   leader: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   members: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],

@@ -43,6 +43,8 @@ const Sidebar = ({ open, setOpen, userRole, theme = "light", onThemeToggle = () 
             icon: "users",
           },
           { name: "Files", path: "/teacher/files", icon: "folder" },
+          { name: "Groups", path: "/teacher/groups", icon: "users" },
+          { name: "Group categories", path: "/teacher/group-categories", icon: "academic" },
           { name: "Project workspace", path: "/teacher/workspace", icon: "calendar" },
         ];
       case "Admin":
@@ -61,6 +63,8 @@ const Sidebar = ({ open, setOpen, userRole, theme = "light", onThemeToggle = () 
           },
           { name: "Deadlines", path: "/admin/deadlines", icon: "calendar" },
           { name: "Projects", path: "/admin/projects", icon: "folder" },
+          { name: "Groups", path: "/admin/groups", icon: "users" },
+          { name: "Group categories", path: "/admin/group-categories", icon: "academic" },
           { name: "Project workspace", path: "/admin/workspace", icon: "calendar" },
         ];
       default:

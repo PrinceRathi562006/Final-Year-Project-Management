@@ -14,6 +14,7 @@ export default function GroupProjects({ role }) {
   const [invitations, setInvitations] = useState([]);
   const [studentOptions, setStudentOptions] = useState([]);
   const [supervisorOptions, setSupervisorOptions] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [categoryEdits, setCategoryEdits] = useState({});
@@ -40,6 +41,10 @@ export default function GroupProjects({ role }) {
       const response = await axiosInstance.get(root + "/groups");
       setTeams(response.data.data.teams || []);
       setInvitations(response.data.data.invitations || []);
+      if (role !== "Student") {
+        const categoryResponse = await axiosInstance.get(root + "/group-categories");
+        setCategories(categoryResponse.data.data.categories || []);
+      }
       if (role === "Admin") {
         const usersResponse = await axiosInstance.get("/admin/users");
         const allUsers = usersResponse.data.data.users || [];
@@ -179,7 +184,7 @@ export default function GroupProjects({ role }) {
   const visibleTeams = useMemo(() => {
     const query = groupSearch.trim().toLowerCase();
     if (!query) return teams;
-    return teams.filter((team) => [team.name, team.category, team.project?.title, team.leader?.name,
+    return teams.filter((team) => [team.name, team.category?.name, team.project?.title, team.leader?.name,
       ...(team.members || []).flatMap((member) => [member.name, member.email, member.rollNo])]
       .some((value) => String(value || "").toLowerCase().includes(query)));
   }, [groupSearch, teams]);
@@ -211,8 +216,7 @@ export default function GroupProjects({ role }) {
           <div className="group-create__intro"><span className="group-eyebrow">BUILD A COLLABORATIVE TEAM</span><h2>{role === "Student" ? "Start your group" : "Create a project group"}</h2><p>Add students, choose a leader, and keep team details together in one shared workspace.</p></div>
           <div className="group-create__fields">
             <label>Group name<input required maxLength="100" value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Team Orion" /></label>
-            {role !== "Student" && <label>Category<input maxLength="120" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="e.g. B.Tech CSE 5th Sem section B student" /></label>}
-            {role === "Student" && <label>Category<input maxLength="120" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Optional classification (teacher/admin can update)" /></label>}
+            {role !== "Student" && <label>Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">No category</option>{categories.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label>}
             {role === "Student" && <label>Invite classmates now<textarea maxLength="400" value={inviteRollNos} onChange={(event) => setInviteRollNos(event.target.value)} placeholder="Enter roll numbers separated by commas or spaces" /></label>}
             {role !== "Student" && <label>Search students<input type="search" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Name, roll number, email, or department" /></label>}
           </div>
@@ -253,7 +257,7 @@ export default function GroupProjects({ role }) {
           return (
             <article className="group-card" key={team._id}>
               <div className="group-card__top">
-                <div><span className="group-eyebrow">{project ? "SHARED PROJECT" : "STUDENT GROUP"}</span><h2>{team.name}</h2>{(team.category || role !== "Student") && <div className="group-category">{canManage(team) && role !== "Student" ? <><label>Category<input maxLength="120" value={categoryEdits[team._id] ?? team.category ?? ""} onChange={(event) => setCategoryEdits((current) => ({ ...current, [team._id]: event.target.value }))} placeholder="e.g. B.Tech CSE 5th Sem section B student" /></label><button type="button" onClick={() => save(root + "/groups/" + team._id, "patch", { category: categoryEdits[team._id] ?? team.category ?? "" })}>Save category</button></> : team.category}</div>}</div>
+                <div><span className="group-eyebrow">{project ? "SHARED PROJECT" : "STUDENT GROUP"}</span><h2>{team.name}</h2>{(team.category?.name || (role !== "Student" && canManage(team))) && <div className="group-category">{canManage(team) && role !== "Student" ? <><label>Category<select value={categoryEdits[team._id] ?? team.category?._id ?? ""} onChange={(event) => setCategoryEdits((current) => ({ ...current, [team._id]: event.target.value }))}><option value="">No category</option>{categories.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}</select></label><button type="button" onClick={() => save(root + "/groups/" + team._id, "patch", { category: categoryEdits[team._id] ?? team.category?._id ?? "" })}>Save category</button></> : team.category?.name}</div>}</div>
                 <div className="group-card__badges"><span className={"group-status group-status--" + (team.status || "approved")}>Group · {team.status || "approved"}</span>{project && <span className={"group-status group-status--" + project.status}>Project · {project.status}</span>}</div>
               </div>
               <div className="group-members">
