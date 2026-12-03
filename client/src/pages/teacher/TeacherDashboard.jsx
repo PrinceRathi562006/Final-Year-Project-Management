@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { ArrowRight, ArrowUpRight, BookOpen, CalendarDays, CheckCircle2, Clock3, FileText, GraduationCap, MessageSquareText, RefreshCw, Sparkles, UsersRound } from "lucide-react";
 import { fetchTeacherDashboard } from "../../store/slices/teacherSlice";
+import ProjectCountdown from "../../components/ProjectCountdown";
 import "./TeacherDashboard.css";
 
 const firstName = (name) => name?.trim().split(/\s+/)[0] || "there";
@@ -64,10 +65,10 @@ export default function TeacherDashboard() {
       </div>
 
       <section className="teacher-home__work" aria-label="Project activity and deadlines"><div className="teacher-home__work-panel"><header className="teacher-home__panel-head"><div><span>RECENTLY MOVING</span><h2>Project activity</h2></div><Link to="/teacher/students">Student roster <ArrowUpRight size={13} /></Link></header>
-          {dashboardProjects.length ? <ul className="teacher-home__projects">{dashboardProjects.slice(0, 4).map((project) => <li key={project._id}><span className="teacher-home__project-icon"><BookOpen size={15} /></span><span className="teacher-home__project-copy"><strong>{project.title}</strong><small>{project.student?.name || "Student"} · {project.files?.length || 0} {(project.files?.length || 0) === 1 ? "file" : "files"}</small></span><span className={`teacher-home__status teacher-home__status--${project.status || "pending"}`}>{statusLabels[project.status] || "Under review"}</span></li>)}</ul> : <div className="teacher-home__compact-empty">Projects from your assigned students will appear here.</div>}
+          {dashboardProjects.length ? <ul className="teacher-home__projects">{dashboardProjects.slice(0, 4).map((project) => <li key={project._id}><span className="teacher-home__project-icon"><BookOpen size={15} /></span><span className="teacher-home__project-copy"><strong>{project.title}</strong><small>{project.student?.name || "Student"} · {project.files?.length || 0} {(project.files?.length || 0) === 1 ? "file" : "files"}</small><ProjectCountdown deadline={project.deadline} /></span><span className={`teacher-home__status teacher-home__status--${project.status || "pending"}`}>{statusLabels[project.status] || "Under review"}</span></li>)}</ul> : <div className="teacher-home__compact-empty">Projects from your assigned students will appear here.</div>}
         </div>
         <div className="teacher-home__work-panel"><header className="teacher-home__panel-head"><div><span>KEEP AN EYE ON</span><h2>Upcoming deadlines</h2></div><CalendarDays size={17} /></header>
-          {upcomingDeadlines.length ? <ul className="teacher-home__deadlines">{upcomingDeadlines.map((project) => <li key={project._id}><span><small>{project.student?.name || "Student"}</small><strong>{project.title}</strong></span><time dateTime={project.deadline}><CalendarDays size={13} />{formatDate(project.deadline)}</time></li>)}</ul> : <div className="teacher-home__compact-empty">No upcoming project deadlines have been set.</div>}
+          {upcomingDeadlines.length ? <ul className="teacher-home__deadlines">{upcomingDeadlines.map((project) => <li key={project._id}><span><small>{project.student?.name || "Student"}</small><strong>{project.title}</strong><ProjectCountdown deadline={project.deadline} /></span><time dateTime={project.deadline}><CalendarDays size={13} />{formatDate(project.deadline)}</time></li>)}</ul> : <div className="teacher-home__compact-empty">No upcoming project deadlines have been set.</div>}
         </div></section>
 
       <section className="teacher-home__shortcuts" aria-label="Faculty workspace shortcuts"><div><span>YOUR FACULTY DESK</span><h2>Pick up where you left off</h2></div><div><Link to="/teacher/requests"><span><Clock3 size={16} /></span>Pending requests<ArrowRight size={14} /></Link><Link to="/teacher/students"><span><UsersRound size={16} /></span>Assigned students<ArrowRight size={14} /></Link><Link to="/teacher/files"><span><FileText size={16} /></span>Project files<ArrowRight size={14} /></Link></div></section>

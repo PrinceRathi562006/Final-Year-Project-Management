@@ -17,6 +17,7 @@ import {
   Upload,
 } from "lucide-react";
 import { fetchStudentDashboardStats } from "../../store/slices/studentSlice";
+import ProjectCountdown from "../../components/ProjectCountdown";
 import "./StudentDashboard.css";
 
 const statusDetails = {
@@ -105,7 +106,7 @@ export default function StudentDashboard() {
                 <h3>{project.title}</h3>
                 <p className="student-home__project-description">{project.description || "No project description has been added."}</p>
                 {project.status === "rejected" && project.remarks && <div className="student-home__review-remarks"><RotateCcw size={15} /><span><small>REVIEW REMARKS</small><p>{project.remarks}</p></span></div>}
-                <div className="student-home__project-meta"><span><CalendarDays size={14} /> Due {formatDate(project.deadline)}</span><span><GraduationCap size={14} /> {project.supervisor?.name || "No guide assigned"}</span></div>
+                <div className="student-home__project-meta"><span><CalendarDays size={14} /> Due {formatDate(project.deadline)}</span><ProjectCountdown deadline={project.deadline} /><span><GraduationCap size={14} /> {project.supervisor?.name || "No guide assigned"}</span></div>
                 {latestFeedback && <div className="student-home__feedback"><MessageSquareText size={15} /><span><small>LATEST FEEDBACK</small><strong>{latestFeedback.title}</strong><p>{latestFeedback.message}</p></span></div>}
                 <div className="student-home__project-actions"><Link className="student-home__text-link" to={project.status === "rejected" ? "/student/submit-proposal" : `/student/feedback?projectId=${project._id}`}>{project.status === "rejected" ? "Revise your proposal" : "View project feedback"}<ArrowUpRight size={14} /></Link>{project.status !== "rejected" && <Link className="student-home__text-link" to={`/student/upload-files?projectId=${project._id}`}>Open project files<ArrowUpRight size={14} /></Link>}</div>
               </article>
@@ -124,7 +125,7 @@ export default function StudentDashboard() {
           </aside>
         </div>
 
-        {projects.length > 1 && <section className="student-home__more-projects" aria-label="Other project proposals"><div className="student-home__panel-head"><div><span className="student-home__eyebrow">ALL ACTIVE WORK</span><h2>Your other projects</h2></div><span className="student-home__folio">{projects.length} / PROJECTS</span></div><div className="student-home__more-projects-grid">{projects.filter((item) => item._id !== project?._id).map((item) => { const itemStatus = statusDetails[item.status] || statusDetails.pending; return <article key={item._id}><div><span className="student-home__project-index">PROJECT PROPOSAL</span><span className={`student-home__status student-home__status--${itemStatus.tone}`}>{itemStatus.label}</span></div><h3>{item.title}</h3><p>{item.description}</p><small><GraduationCap size={13} /> {item.supervisor?.name || "Supervisor"}</small><div><Link to={`/student/upload-files?projectId=${item._id}`}>Project files <ArrowUpRight size={13} /></Link><Link to={`/student/feedback?projectId=${item._id}`}>Feedback <ArrowUpRight size={13} /></Link></div></article>; })}</div></section>}
+        {projects.length > 1 && <section className="student-home__more-projects" aria-label="Other project proposals"><div className="student-home__panel-head"><div><span className="student-home__eyebrow">ALL ACTIVE WORK</span><h2>Your other projects</h2></div><span className="student-home__folio">{projects.length} / PROJECTS</span></div><div className="student-home__more-projects-grid">{projects.filter((item) => item._id !== project?._id).map((item) => { const itemStatus = statusDetails[item.status] || statusDetails.pending; return <article key={item._id}><div><span className="student-home__project-index">PROJECT PROPOSAL</span><span className={`student-home__status student-home__status--${itemStatus.tone}`}>{itemStatus.label}</span></div><h3>{item.title}</h3><ProjectCountdown deadline={item.deadline} /><p>{item.description}</p><small><GraduationCap size={13} /> {item.supervisor?.name || "Supervisor"}</small><div><Link to={`/student/upload-files?projectId=${item._id}`}>Project files <ArrowUpRight size={13} /></Link><Link to={`/student/feedback?projectId=${item._id}`}>Feedback <ArrowUpRight size={13} /></Link></div></article>; })}</div></section>}
 
         <section className="student-home__shortcuts" aria-label="Student workspace shortcuts">
           <div><span className="student-home__eyebrow">YOUR DESK, YOUR PACE</span><h2>Pick up where you left off</h2></div>

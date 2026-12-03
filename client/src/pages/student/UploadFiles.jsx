@@ -29,6 +29,7 @@ import {
   uploadProjectFiles,
 } from "../../store/slices/studentSlice";
 import "./UploadFiles.css";
+import ProjectCountdown from "../../components/ProjectCountdown";
 
 const MAX_FILES = 10;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -256,8 +257,8 @@ export default function UploadFiles() {
           <div className="upload-files-layout">
             <section className="upload-files-compose" aria-labelledby="upload-heading">
               <header className="upload-files-compose__heading"><span>01</span><div><small>PROJECT FILES</small><h2 id="upload-heading">Add material</h2></div><Upload size={19} /></header>
-              {projects.length > 1 && <label className="upload-project-select">Choose a project<select value={project._id} onChange={(event) => { setSelectedFiles([]); setSearchParams({ projectId: event.target.value }); }} aria-label="Choose a project">{projects.map((item) => <option key={item._id} value={item._id}>{item.title} · {item.status}</option>)}</select></label>}
-              <div className="upload-files-project"><span><FileText size={15} /></span><div><small>UPLOADING TO</small><strong>{project.title}</strong></div></div>
+              {projects.length > 1 && <label className="upload-project-select">Choose a project<select value={project._id} onChange={(event) => { setSelectedFiles([]); setSearchParams({ projectId: event.target.value }); }} aria-label="Choose a project">{projects.map((item) => <option key={item._id} value={item._id}>{item.title} · {item.status}{item.deadline ? ` · ${Math.ceil((new Date(item.deadline).getTime() - Date.now()) / 86400000)} days left` : " · no deadline"}</option>)}</select></label>}
+              <div className="upload-files-project"><span><FileText size={15} /></span><div><small>UPLOADING TO</small><strong>{project.title}</strong></div><ProjectCountdown deadline={project.deadline} /></div>
 
               <form onSubmit={handleSubmit}>
                 <div className="upload-file-sections">

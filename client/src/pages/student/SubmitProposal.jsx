@@ -19,6 +19,7 @@ import {
   submitProposal,
 } from "../../store/slices/studentSlice";
 import "./SubmitProposal.css";
+import ProjectCountdown from "../../components/ProjectCountdown";
 
 const MotionSection = motionComponents.section;
 const MotionDiv = motionComponents.div;
@@ -138,7 +139,7 @@ export default function SubmitProposal() {
               </div>
             ) : (
               <>
-                {projects?.length > 0 && <section className="proposal-register" aria-label="Submitted proposals"><div className="proposal-register__heading"><span>YOUR PROJECT REGISTER</span><strong>{projects.length} {projects.length === 1 ? "proposal" : "proposals"}</strong></div>{projects.map((item, index) => <article className="proposal-register__item" key={item._id}><div><span>PROJECT / {String(projects.length - index).padStart(2, "0")}</span><strong>{item.title}</strong><small>{item.supervisor?.name || "Supervisor not listed"}{item.team ? " · Group project" : ""}</small></div><span className={`proposal-status__badge proposal-status__badge--${item.status}`}>{statusCopy[item.status]?.label || item.status}</span><p>{item.description}</p>{item.status === "rejected" && item.remarks && <p className="proposal-register__remarks">Changes requested: {item.remarks}</p>}<nav><Link to={`/student/upload-files?projectId=${item._id}`}>Project files <ArrowRight size={13} /></Link><Link to={`/student/feedback?projectId=${item._id}`}>Feedback <ArrowRight size={13} /></Link></nav></article>)}</section>}
+                {projects?.length > 0 && <section className="proposal-register" aria-label="Submitted proposals"><div className="proposal-register__heading"><span>YOUR PROJECT REGISTER</span><strong>{projects.length} {projects.length === 1 ? "proposal" : "proposals"}</strong></div>{projects.map((item, index) => <article className="proposal-register__item" key={item._id}><div><span>PROJECT / {String(projects.length - index).padStart(2, "0")}</span><strong>{item.title}</strong><small>{item.supervisor?.name || "Supervisor not listed"}{item.team ? " · Group project" : ""}</small></div><span className={`proposal-status__badge proposal-status__badge--${item.status}`}>{statusCopy[item.status]?.label || item.status}</span><ProjectCountdown deadline={item.deadline} /><p>{item.description}</p>{item.status === "rejected" && item.remarks && <p className="proposal-register__remarks">Changes requested: {item.remarks}</p>}<nav><Link to={`/student/upload-files?projectId=${item._id}`}>Project files <ArrowRight size={13} /></Link><Link to={`/student/feedback?projectId=${item._id}`}>Feedback <ArrowRight size={13} /></Link></nav></article>)}</section>}
                 <AnimatePresence>
                   {proposalError && <MotionDiv className="proposal-message proposal-message--error" role="alert" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}><CircleHelp size={18} /><span>{proposalError}</span></MotionDiv>}
                 </AnimatePresence>

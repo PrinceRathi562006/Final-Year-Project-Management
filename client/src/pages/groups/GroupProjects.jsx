@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { toast } from "react-toastify";
 import { axiosInstance } from "../../lib/axios";
+import ProjectCountdown from "../../components/ProjectCountdown";
 import "./GroupProjects.css";
 
 const apiRoot = { Student: "/student", Teacher: "/teacher", Admin: "/admin" };
@@ -292,7 +293,7 @@ export default function GroupProjects({ role }) {
 
               {project ? (
                 <section className="group-project">
-                  <h3>{project.title}</h3><p>{project.description}</p>
+                  <h3>{project.title}</h3><ProjectCountdown deadline={project.deadline} /><p>{project.description}</p>
                   <div className="group-project__meta"><span>Supervisor: {project.supervisor?.name || "Not assigned"}</span><span>Proposal status: {project.status}</span></div>
                   {project.remarks && <p className="group-remarks">Review notes: {project.remarks}</p>}
                   {role === "Student" && <Link to="/student/upload-files">Open shared project files</Link>}

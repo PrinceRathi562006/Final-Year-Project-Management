@@ -31,6 +31,7 @@ import {
   requestSupervisor,
 } from "../../store/slices/studentSlice";
 import "./SupervisorPage.css";
+import ProjectCountdown from "../../components/ProjectCountdown";
 
 function getExpertise(supervisor) {
   const areas = supervisor.experties || supervisor.expertise || [];
@@ -190,7 +191,7 @@ export default function SupervisorPage() {
           ) : project ? (
             <div className="supervisor-project-facts">
               <div className="supervisor-project-fact supervisor-project-fact--title"><small>PROJECT TITLE</small><strong>{project.title || "Untitled project"}</strong></div>
-              <div className="supervisor-project-fact"><small>DEADLINE</small><strong>{formatDeadline(project.deadline)}</strong></div>
+              <div className="supervisor-project-fact"><small>DEADLINE</small><strong>{formatDeadline(project.deadline)}</strong><ProjectCountdown deadline={project.deadline} /></div>
               <div className="supervisor-project-fact"><small>STATUS</small><strong><span className={`supervisor-project-status supervisor-project-status--${project.status || "pending"}`}>{project.status || "Pending"}</span></strong></div>
               <div className="supervisor-project-fact"><small>CREATED</small><strong>{formatDeadline(project.createdAt)}</strong></div>
               <div className="supervisor-project-fact supervisor-project-fact--description"><small>DESCRIPTION</small><p>{project.description || "No project description has been added."}</p></div>
@@ -302,7 +303,7 @@ export default function SupervisorPage() {
         <section className="supervisor-request-modal" role="dialog" aria-modal="true" aria-labelledby="supervisor-request-title">
           <header className="supervisor-request-modal__header"><span><MessageSquareText size={16} /> SUPERVISOR REQUEST</span><button type="button" onClick={handleCloseRequest} disabled={isRequestingSupervisor} aria-label="Close request dialog"><X size={18} /></button></header>
           <div className="supervisor-request-modal__person"><span className="supervisor-card__avatar">{getInitials(selectedSupervisor.name)}</span><span><small>REQUESTING AS YOUR GUIDE</small><strong>{selectedSupervisor.name}</strong><i>{selectedSupervisor.department || "Faculty member"}</i></span></div>
-          {project && <div className="supervisor-request-modal__project"><small>PROJECT IDEA</small><strong>{project.title}</strong><span>Deadline: {formatDeadline(project.deadline)}</span></div>}
+          {project && <div className="supervisor-request-modal__project"><small>PROJECT IDEA</small><strong>{project.title}</strong><span>Deadline: {formatDeadline(project.deadline)}</span><ProjectCountdown deadline={project.deadline} /></div>}
           <form onSubmit={handleSubmitRequest}>
             <label htmlFor="supervisor-request-message">Introduce your project idea <span>Required</span></label>
             <textarea id="supervisor-request-message" value={requestMessage} onChange={(event) => setRequestMessage(event.target.value)} maxLength={250} rows={4} placeholder="Briefly explain why you are contacting this supervisor and how your interests connect." required />
