@@ -337,23 +337,25 @@ const resolveGroupCategory = async (categoryId) => {
 };
 
 const migrateLegacyTeamCategories = async () => {
-  const legacyTeams = await Team.find({ category: { $type: "string", $ne: "" } }).select("_id category").lean();
+  const collection = mongoose.connection.collection("teams");
+  const legacyTeams = await collection.find({ category: { $type: "string" } }, { projection: { _id: 1, category: 1 } }).toArray();
   for (const team of legacyTeams) {
-    const normalizedName = team.category.trim().toLocaleLowerCase("en");
+    const label = typeof team.category === "string" ? team.category.trim() : "";
+    const normalizedName = label.toLocaleLowerCase("en");
     if (!normalizedName) {
-      await Team.updateOne({ _id: team._id }, { $unset: { category: 1 } });
+      await collection.updateOne({ _id: team._id }, { $unset: { category: 1 } });
       continue;
     }
     let category = await GroupCategory.findOne({ normalizedName });
     if (!category) {
       try {
-        category = await GroupCategory.create({ name: team.category.trim(), normalizedName, createdBy: team._id });
+        category = await GroupCategory.create({ name: label, normalizedName, createdBy: team._id });
       } catch (error) {
         if (error.code !== 11000) throw error;
         category = await GroupCategory.findOne({ normalizedName });
       }
     }
-    if (category) await Team.updateOne({ _id: team._id }, { $set: { category: category._id } });
+    if (category) await collection.updateOne({ _id: team._id }, { $set: { category: category._id } });
   }
 };
 
