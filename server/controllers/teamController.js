@@ -457,4 +457,4 @@ const deleteGroupCategory = asyncHandler(async (req, res, next) => {
   res.json({ success: true, message: "Category deleted" });
 });
 
-module.exports = { listTeams, createTeam, inviteStudent, updateGroupCategory, renameGroupCategory, updateLeader, submitTeamProposal, adminCreateTeam, adminUpdateTeam, reviewTeamProject, reviewTeam, resubmitTeamForReview, listGroupCategories, createGroupCategory, deleteGroupCategory, createGroupSubcategory, migrateLegacyTeamCategories, resolveGroupCategory, resolveGroupClassification };
+module.exports = { listTeams, createTeam, inviteStudent, respondInvite, updateGroupCategory, renameGroupCategory, updateLeader, submitTeamProposal, adminCreateTeam, adminUpdateTeam, reviewTeamProject, reviewTeam, resubmitTeamForReview, listGroupCategories, createGroupCategory, deleteGroupCategory, createGroupSubcategory, migrateLegacyTeamCategories, resolveGroupCategory, resolveGroupClassification };
