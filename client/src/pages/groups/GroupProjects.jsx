@@ -15,6 +15,7 @@ export default function GroupProjects({ role }) {
   const [studentOptions, setStudentOptions] = useState([]);
   const [supervisorOptions, setSupervisorOptions] = useState([]);
   const [name, setName] = useState("");
+  const [category, setCategory] = useState("");
   const [projectTitle, setProjectTitle] = useState("");
   const [projectDescription, setProjectDescription] = useState("");
   const [projectSupervisorId, setProjectSupervisorId] = useState("");
@@ -91,9 +92,10 @@ export default function GroupProjects({ role }) {
     if (Boolean(projectTitle.trim()) !== Boolean(projectDescription.trim())) return toast.error("Add both the project title and description, or leave both blank.");
     const payload = role === "Student"
       ? { name, inviteRollNos: inviteRollNos.split(/[\s,;]+/).map((value) => value.trim()).filter(Boolean), ...(projectTitle.trim() ? { title: projectTitle.trim(), description: projectDescription.trim(), supervisorId: projectSupervisorId || null } : {}) }
-      : { name, memberIds, leaderId, ...(projectTitle.trim() ? { title: projectTitle.trim(), description: projectDescription.trim(), supervisorId: projectSupervisorId || null, deadline: projectDeadline || null } : {}) };
+      : { name, category, memberIds, leaderId, ...(projectTitle.trim() ? { title: projectTitle.trim(), description: projectDescription.trim(), supervisorId: projectSupervisorId || null, deadline: projectDeadline || null } : {}) };
     if (await save(root + "/groups", "post", payload)) {
       setName("");
+      setCategory("");
       setProjectTitle("");
       setProjectDescription("");
       setProjectSupervisorId("");

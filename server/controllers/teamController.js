@@ -170,6 +170,8 @@ const submitTeamProposal = asyncHandler(async (req, res, next) => {
 
 const adminCreateTeam = asyncHandler(async (req, res, next) => {
   const name = String(req.body.name || "").trim();
+  const category = typeof req.body.category === "string" ? req.body.category.trim() : "";
+  if (category.length > 120) return next(new ErrorHandler("Category must be 120 characters or fewer", 400));
   const ids = Array.isArray(req.body.memberIds) ? Array.from(new Set(req.body.memberIds.map(String))) : [];
   if (!name || !ids.length || ids.some((id) => !mongoose.isValidObjectId(id))) return next(new ErrorHandler("Provide a group name and valid student members", 400));
   const studentQuery = { _id: { $in: ids }, role: "Student" };
@@ -185,7 +187,7 @@ const adminCreateTeam = asyncHandler(async (req, res, next) => {
   const leaderId = req.body.leaderId || ids[0];
   if (!ids.includes(String(leaderId))) return next(new ErrorHandler("The leader must be one of the selected students", 400));
   const team = await runTransaction(async (session) => {
-    const [createdTeam] = await Team.create([{ name, createdBy: req.user._id, members: ids, leader: leaderId }], { session });
+    const [createdTeam] = await Team.create([{ name, category, createdBy: req.user._id, members: ids, leader: leaderId }], { session });
     const claimed = await User.updateMany({ _id: { $in: ids }, role: "Student", team: null }, { $set: { team: createdTeam._id } }, { session });
     if (claimed.modifiedCount !== ids.length) throw new ErrorHandler("Every selected student must exist and be available", 409);
     if (title) {
@@ -211,6 +213,10 @@ const adminUpdateTeam = asyncHandler(async (req, res, next) => {
   const name = typeof req.body.name === "string" ? req.body.name.trim() : team.name;
   if (!name || name.length > 100) return next(new ErrorHandler("Group name must be 1 to 100 characters", 400));
   team.name = name;
+  if (req.body.category !== undefined) {
+    if (typeof req.body.category !== "string" || req.body.category.trim().length > 120) return next(new ErrorHandler("Category must be 120 characters or fewer", 400));
+    team.category = req.body.category.trim();
+  }
   if (req.body.leaderId) {
     if (!team.members.some((id) => String(id) === String(req.body.leaderId))) return next(new ErrorHandler("Leader must be a group member", 400));
     team.leader = req.body.leaderId;
