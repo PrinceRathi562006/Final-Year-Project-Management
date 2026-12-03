@@ -51,6 +51,8 @@ const listTeams = asyncHandler(async (req, res) => {
 const createTeam = asyncHandler(async (req, res, next) => {
   const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
   if (!name || name.length > 100) return next(new ErrorHandler("Team name must be 1 to 100 characters", 400));
+  const category = typeof req.body.category === "string" ? req.body.category.trim() : "";
+  if (category.length > 120) return next(new ErrorHandler("Category must be 120 characters or fewer", 400));
   if (req.user.team) return next(new ErrorHandler("Leave your current team before creating another", 409));
   const title = typeof req.body.title === "string" ? req.body.title.trim() : "";
   const description = typeof req.body.description === "string" ? req.body.description.trim() : "";
@@ -67,7 +69,7 @@ const createTeam = asyncHandler(async (req, res, next) => {
   if (invitees.length !== inviteRollNos.length) return next(new ErrorHandler("One or more roll numbers do not match a student account", 400));
   if (invitees.some((student) => student.team || String(student._id) === String(req.user._id))) return next(new ErrorHandler("Invitees must be other students who are not already in a group", 409));
   const team = await runTransaction(async (session) => {
-    const [createdTeam] = await Team.create([{ name, createdBy: req.user._id, leader: req.user._id, members: [req.user._id], invites: invitees.map((student) => ({ student: student._id })), status: "pending" }], { session });
+    const [createdTeam] = await Team.create([{ name, category, createdBy: req.user._id, leader: req.user._id, members: [req.user._id], invites: invitees.map((student) => ({ student: student._id })), status: "pending" }], { session });
     const claimed = await User.findOneAndUpdate({ _id: req.user._id, role: "Student", team: null }, { $set: { team: createdTeam._id } }, { new: true, session });
     if (!claimed) throw new ErrorHandler("Leave your current team before creating another", 409);
     if (title) {
