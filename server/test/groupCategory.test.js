@@ -4,7 +4,7 @@ const mongoose = require("mongoose");
 const GroupCategory = require("../models/groupCategory");
 const { ErrorHandler } = require("../middlewares/error");
 const { isAuthorized } = require("../middlewares/authMiddleware");
-const { resolveGroupCategory, resolveGroupClassification, migrateLegacyTeamCategories } = require("../controllers/teamController");
+const { resolveGroupCategory, resolveGroupClassification, migrateLegacyTeamCategories, renameGroupCategory } = require("../controllers/teamController");
 
 test("category trims names, normalizes case, and permits migration records without a user owner", async () => {
   const category = new GroupCategory({ name: "  B.Tech CSE 5th Sem section B student  " });
@@ -12,6 +12,25 @@ test("category trims names, normalizes case, and permits migration records witho
   assert.equal(category.name, "B.Tech CSE 5th Sem section B student");
   assert.equal(category.normalizedName, "b.tech cse 5th sem section b student");
   assert.equal(category.createdBy, null);
+});
+
+test("renaming a category saves the document so normalizedName is recalculated", async () => {
+  const category = {
+    name: "Old category",
+    normalizedName: "old category",
+    saved: false,
+    async save() {
+      const document = new GroupCategory({ name: this.name });
+      await document.validate();
+      this.name = document.name;
+      this.normalizedName = document.normalizedName;
+      this.saved = true;
+    },
+  };
+  await renameGroupCategory(category, "  B.Tech CSE 5th Sem  ");
+  assert.equal(category.name, "B.Tech CSE 5th Sem");
+  assert.equal(category.normalizedName, "b.tech cse 5th sem");
+  assert.equal(category.saved, true);
 });
 
 test("group category resolver accepts empty, valid and rejects invalid identifiers", async () => {

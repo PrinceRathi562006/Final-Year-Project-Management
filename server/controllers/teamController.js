@@ -431,14 +431,21 @@ const updateGroupCategory = asyncHandler(async (req, res, next) => {
   const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
   if (!name || name.length > 120) return next(new ErrorHandler("Category name must be 1 to 120 characters", 400));
   try {
-    const category = await GroupCategory.findByIdAndUpdate(req.params.categoryId, { name }, { new: true, runValidators: true });
+    const category = await GroupCategory.findById(req.params.categoryId);
     if (!category) return next(new ErrorHandler("Category not found", 404));
+    await renameGroupCategory(category, name);
     return res.json({ success: true, data: { category }, message: "Category updated" });
   } catch (error) {
     if (error.code === 11000) return next(new ErrorHandler("A category with this name already exists", 409));
     throw error;
   }
 });
+
+const renameGroupCategory = async (category, name) => {
+  category.name = name;
+  await category.save();
+  return category;
+};
 
 const deleteGroupCategory = asyncHandler(async (req, res, next) => {
   const category = await GroupCategory.findById(req.params.categoryId);
@@ -450,4 +457,4 @@ const deleteGroupCategory = asyncHandler(async (req, res, next) => {
   res.json({ success: true, message: "Category deleted" });
 });
 
-module.exports = { listTeams, createTeam, inviteStudent, respondInvite, updateLeader, submitTeamProposal, adminCreateTeam, adminUpdateTeam, reviewTeamProject, reviewTeam, resubmitTeamForReview, listGroupCategories, createGroupCategory, updateGroupCategory, deleteGroupCategory, createGroupSubcategory, migrateLegacyTeamCategories, resolveGroupCategory, resolveGroupClassification };
+module.exports = { listTeams, createTeam, inviteStudent, updateGroupCategory, renameGroupCategory, updateLeader, submitTeamProposal, adminCreateTeam, adminUpdateTeam, reviewTeamProject, reviewTeam, resubmitTeamForReview, listGroupCategories, createGroupCategory, deleteGroupCategory, createGroupSubcategory, migrateLegacyTeamCategories, resolveGroupCategory, resolveGroupClassification };
