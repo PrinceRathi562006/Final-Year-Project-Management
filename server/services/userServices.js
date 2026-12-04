@@ -30,6 +30,11 @@ const deleteUser = async (id) => {
         error.statusCode = 404;
         throw error;
       }
+      if (user.role === "Admin" && await User.countDocuments({ role: "Admin" }).session(session) <= 1) {
+        const error = new Error("The last administrator account cannot be deleted");
+        error.statusCode = 403;
+        throw error;
+      }
 
       if (user.role === "Teacher") {
         await User.updateMany(
@@ -192,15 +197,13 @@ const assignSupervisor = async (studentId, supervisorId, options = {}) => {
   return { student: updatedStudent, teacher: updatedTeacher, previousTeacher };
 };
 
-const getAllUsers = async () => {
+const getAllUsers = async ({ page = 1, limit = 50 } = {}) => {
   const query = { role: { $ne: "Admin" } };
-
-  const users = await User.find(query)
+  const [users, total] = await Promise.all([User.find(query)
     .select("-password -resetPasswordToken -resetPasswordExpires")
     .populate("supervisor", "name email department role")
-    .sort({ createdAt: -1 });
-
-    return users;
+    .sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), User.countDocuments(query)]);
+  return { users, page, limit, total, pages: Math.ceil(total / limit) };
 };
 
 module.exports = {

@@ -18,7 +18,7 @@ app.use(helmet());
 
 const allowedOrigins = new Set([
     "http://localhost:5173",
-    "https://final-year-project-management-gamma.vercel.app",
+    ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL.replace(/\/$/, "")] : []),
     ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL.replace(/\/$/, "")] : []),
 ]);
 

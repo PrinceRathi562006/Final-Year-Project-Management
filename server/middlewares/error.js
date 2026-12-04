@@ -10,6 +10,7 @@ class ErrorHandler extends Error {
 const errorMiddleware = (err, req, res, next) => {
     err.message = err.message || "Internal Server Error";
     err.statusCode = err.statusCode || 500;
+    if (err.statusCode >= 500) console.error(err.stack || err);
 
     if (err.code === 11000) {
         const message = `Duplicate ${Object.keys(err.keyValue)} entered`;
@@ -36,7 +37,7 @@ const errorMiddleware = (err, req, res, next) => {
 
     return res.status(err.statusCode).json({
         success: false,
-        message: errorMessage,
+        message: err.statusCode >= 500 ? "An unexpected server error occurred" : errorMessage,
     });
 };
 

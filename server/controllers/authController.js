@@ -57,6 +57,7 @@ const getUser = asyncHandler(async (req, res, next) => {
 });
 
 const logout = asyncHandler(async (req, res, next) => {
+    await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
     res.status(200).clearCookie("token", getAuthCookieOptions(req)).json({
         success: true,
         message: "Logged out successfully",
@@ -119,6 +120,8 @@ const resetPassword = asyncHandler(async (req, res, next) => {
     }
 
     user.password = req.body.password;
+    user.passwordChangedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
 
@@ -147,6 +150,8 @@ const changePassword = asyncHandler(async (req, res, next) => {
     const user = await User.findById(req.user._id).select("+password");
     if (!user || !(await user.comparePassword(currentPassword))) return next(new ErrorHandler("Current password is incorrect", 400));
     user.password = newPassword;
+    user.passwordChangedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
     const safeUser = user.toObject();
     delete safeUser.password;
@@ -160,6 +165,12 @@ const deleteUser = asyncHandler(async (req, res, next) => {
 
     if (req.user.role !== "Admin" && req.user._id.toString() !== id) {
         return next(new ErrorHandler("You are not authorized to delete this user", 403));
+    }
+
+    if (req.user.role !== "Admin") {
+        if (!req.body.password) return next(new ErrorHandler("Confirm your password to delete your account", 400));
+        const currentUser = await User.findById(req.user._id).select("+password");
+        if (!currentUser || !(await currentUser.comparePassword(req.body.password))) return next(new ErrorHandler("Password is incorrect", 401));
     }
 
     let deletedUser;

@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { axiosInstance } from "../lib/axios";
+import ProjectTaskBoard from "./ProjectTaskBoard";
 
 const WorkspaceTools = ({ userRole }) => {
   const [projects, setProjects] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [reports, setReports] = useState(null);
   const [details, setDetails] = useState({});
+  const [activeTaskProject, setActiveTaskProject] = useState(null);
   const [calendar, setCalendar] = useState([]);
   const [emailPreference, setEmailPreference] = useState(true);
   const [query, setQuery] = useState("");
@@ -63,6 +65,21 @@ const WorkspaceTools = ({ userRole }) => {
   };
   const loadRef = useRef(load);
   loadRef.current = load;
+  const dashboard = useMemo(() => {
+    const projectDetails = Object.values(details);
+    const tasks = projectDetails.flatMap((detail) => detail.tasks || []);
+    const done = tasks.filter((task) => task.status === "done").length;
+    const overdue = tasks.filter((task) => task.status !== "done" && task.dueDate && new Date(task.dueDate) < new Date()).length;
+    const dueSoon = tasks.filter((task) => task.status !== "done" && task.dueDate && new Date(task.dueDate) >= new Date() && new Date(task.dueDate) <= Date.now() + 7 * 86400000).length;
+    const hours = tasks.flatMap((task) => task.timeEntries || []).reduce((total, entry) => total + Number(entry.hours || 0), 0);
+    const workload = tasks.filter((task) => task.status !== "done" && task.assignee).reduce((counts, task) => {
+      const name = task.assignee.name || "Project member";
+      counts[name] = (counts[name] || 0) + 1;
+      return counts;
+    }, {});
+    const recent = projectDetails.flatMap((detail) => detail.activity || []).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 5);
+    return { tasks, done, overdue, dueSoon, hours, progress: tasks.length ? Math.round((done / tasks.length) * 100) : 0, workload: Object.entries(workload).sort((a, b) => b[1] - a[1]).slice(0, 5), recent };
+  }, [details]);
   useEffect(() => {
     loadRef.current();
   }, [userRole]);
@@ -178,12 +195,16 @@ const WorkspaceTools = ({ userRole }) => {
   const downloadReport = () => {
     if (!reports) return;
     const rows = [
-      ["Report", "Category", "Count"],
+      ["Report", "Category", "Count", "Completed", "Overdue", "Health", "Hours"],
       ...Object.entries(reports).flatMap(([group, values]) =>
         values.map((item) => [
           group,
-          item._id || item.supervisor || "Unassigned",
-          item.count,
+          item._id || item.supervisor || item.assignee || item.member || item.project || "Unassigned",
+          item.count ?? item.total ?? "",
+          item.completed ?? "",
+          item.overdue ?? "",
+          item.health ?? "",
+          item.hours ?? "",
         ]),
       ),
     ];
@@ -230,6 +251,13 @@ const WorkspaceTools = ({ userRole }) => {
           {error}
         </p>
       )}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6" aria-label="Task dashboard">
+        {[["Completion", `${dashboard.progress}%`], ["Open tasks", dashboard.tasks.length - dashboard.done], ["Completed", dashboard.done], ["Overdue", dashboard.overdue], ["Due this week", dashboard.dueSoon], ["Hours logged", dashboard.hours.toFixed(1)]].map(([label, value]) => <article className="rounded-xl border bg-white p-4 shadow-sm" key={label}><p className="text-xs uppercase tracking-wider text-slate-500">{label}</p><strong className="mt-2 block text-2xl text-slate-800">{value}</strong>{label === "Completion" && <progress className="mt-2 h-2 w-full accent-emerald-700" max="100" value={dashboard.progress} aria-label={`Task completion ${dashboard.progress}%`} />}</article>)}
+      </section>
+      {!!dashboard.tasks.length && <section className="grid gap-4 lg:grid-cols-2">
+        <article className="rounded-2xl border bg-white p-5 shadow-sm"><h2 className="font-semibold">Team workload</h2>{dashboard.workload.length ? <ul className="mt-3 space-y-2">{dashboard.workload.map(([name, count]) => <li className="flex justify-between text-sm" key={name}><span>{name}</span><strong>{count} open</strong></li>)}</ul> : <p className="mt-3 text-sm text-slate-500">Assign open tasks to see workload.</p>}</article>
+        <article className="rounded-2xl border bg-white p-5 shadow-sm"><h2 className="font-semibold">Recent project activity</h2>{dashboard.recent.length ? <ul className="mt-3 space-y-2">{dashboard.recent.map((item) => <li className="flex justify-between gap-2 text-sm" key={item._id}><span>{item.action}: {item.details}</span><time className="shrink-0 text-xs text-slate-400">{new Date(item.createdAt).toLocaleDateString()}</time></li>)}</ul> : <p className="mt-3 text-sm text-slate-500">Project activity will appear here.</p>}</article>
+      </section>}
       <section className="p-5 bg-white border shadow-sm rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
@@ -302,6 +330,7 @@ const WorkspaceTools = ({ userRole }) => {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    <button onClick={() => setActiveTaskProject(activeTaskProject === project._id ? null : project._id)} className="rounded-lg border px-3 py-1.5 text-sm">{activeTaskProject === project._id ? "Close board" : "Task board"}</button>
                     <button
                       onClick={() => addMilestone(project)}
                       className="rounded-lg border px-3 py-1.5 text-sm"
@@ -333,6 +362,7 @@ const WorkspaceTools = ({ userRole }) => {
                   Supervisor: {project.supervisor?.name || "Unassigned"} ·
                   Updated {new Date(project.updatedAt).toLocaleDateString()}
                 </p>
+                {activeTaskProject === project._id && <ProjectTaskBoard project={project} initialTasks={data?.tasks || []} milestones={data?.milestones || []} onRefresh={() => load(query)} />}
                 {data && (
                   <div className="grid gap-4 pt-4 mt-4 border-t md:grid-cols-2">
                     <div>
@@ -494,6 +524,10 @@ const WorkspaceTools = ({ userRole }) => {
               ["Project status", reports.byStatus],
               ["Departments", reports.byDepartment],
               ["Supervisor load", reports.bySupervisor],
+              ["Task completion", reports.byTaskStatus],
+              ["Task workload", reports.taskWorkload],
+              ["Project health", reports.projectHealth],
+              ["Time logged", reports.taskHours],
             ].map(([title, rows]) => (
               <article
                 key={title}
@@ -503,8 +537,8 @@ const WorkspaceTools = ({ userRole }) => {
                 <ul className="mt-3 space-y-2 text-sm">
                   {rows?.map((row, i) => (
                     <li key={i} className="flex justify-between gap-2">
-                      <span>{row._id || row.supervisor || "Unassigned"}</span>
-                      <strong>{row.count}</strong>
+                      <span>{row._id || row.supervisor || row.assignee || row.member || row.project || "Unassigned"}</span>
+                      <strong>{row.count ?? row.hours ?? (row.total !== undefined ? `${row.completed}/${row.total} · ${row.health}` : "—")}</strong>
                     </li>
                   ))}
                 </ul>

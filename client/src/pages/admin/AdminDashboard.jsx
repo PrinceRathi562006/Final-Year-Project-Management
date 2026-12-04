@@ -19,7 +19,6 @@ import {
   Network,
   UsersRound,
 } from "lucide-react";
-import { getAllUsers } from "../../store/slices/adminSlice";
 import { logout } from "../../store/slices/authSlice";
 import AdminIntro from "./AdminIntro";
 import "./AdminPortal.css";
@@ -90,7 +89,6 @@ export default function AdminDashboard() {
     () => !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
   );
   useEffect(() => {
-    dispatch(getAllUsers());
   }, [dispatch]);
   useEffect(() => () => window.clearTimeout(navigationTimer.current), []);
   const openPlate = (plate) => {

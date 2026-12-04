@@ -302,7 +302,7 @@ export default function UploadFiles() {
               <span className="upload-files-page__eyebrow">A LITTLE ORGANIZATION</span>
               <h2>Good work, gathered.</h2>
               <p>Add helpful labels in each filename so your supervisor can quickly find the latest draft, dataset, or reference.</p>
-              <div className="upload-files-aside__rules"><span><Check size={13} /> One upload can include up to 10 files</span><span><Check size={13} /> Each file can be up to 10 MB</span><span><Check size={13} /> Keep a copy of your originals</span></div>
+              <div className="upload-files-aside__rules"><span><Check size={13} /> One upload can include up to 5 files</span><span><Check size={13} /> Each file can be up to 5 MB</span><span><Check size={13} /> Keep a copy of your originals</span></div>
             </aside>
           </div>
         )}

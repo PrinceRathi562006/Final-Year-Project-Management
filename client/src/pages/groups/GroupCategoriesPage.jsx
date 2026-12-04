@@ -7,6 +7,7 @@ const paths = { Admin: "/admin", Teacher: "/teacher" };
 
 export default function GroupCategoriesPage({ role }) {
   const root = paths[role];
+  const canManage = role === "Admin";
   const [categories, setCategories] = useState([]);
   const [name, setName] = useState("");
   const [edits, setEdits] = useState({});
@@ -79,16 +80,16 @@ export default function GroupCategoriesPage({ role }) {
 
   return <main className="category-page">
     <header><span>GROUP ORGANIZATION</span><h1>Group categories</h1><p>Create reusable categories, then assign them to as many groups as needed.</p></header>
-    <form className="category-create" onSubmit={create}>
+    {canManage && <form className="category-create" onSubmit={create}>
       <label>New category name<input required maxLength="120" value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. B.Tech CSE 5th Sem section B student" /></label>
       <button type="submit">Create category</button>
-    </form>
+    </form>}
     <section className="category-list"><h2>Available categories <span>{categories.length}</span></h2>
-      {loading ? <p>Loading categories...</p> : categories.length ? categories.map((category) => <div className="category-entry" key={category._id}><form className="category-row" onSubmit={(event) => { event.preventDefault(); update(category); }}>
+      {loading ? <p>Loading categories...</p> : categories.length ? categories.map((category) => <div className="category-entry" key={category._id}>{canManage ? <form className="category-row" onSubmit={(event) => { event.preventDefault(); update(category); }}>
         <label><span className="sr-only">Category name</span><input required maxLength="120" value={edits[category._id] ?? category.name} onChange={(event) => setEdits((current) => ({ ...current, [category._id]: event.target.value }))} /><small>{category.groupCount || 0} {(category.groupCount || 0) === 1 ? "group" : "groups"} assigned</small></label>
         <button type="submit">Save</button>
         <button type="button" className="category-delete" disabled={category.groupCount > 0} title={category.groupCount > 0 ? "Reassign groups before deleting" : "Delete category"} onClick={() => remove(category)}>Delete</button>
-      </form><div className="category-subcategories"><strong>Subcategories</strong>{category.subcategories?.length ? <ul>{category.subcategories.map((item) => <li key={item._id}>{item.name}</li>)}</ul> : <p>No subcategories. Groups can be assigned directly to this category.</p>}<form onSubmit={(event) => createSubcategory(event, category)}><label><span className="sr-only">New subcategory name for {category.name}</span><input required maxLength="120" value={subcategoryNames[category._id] || ""} onChange={(event) => setSubcategoryNames((current) => ({ ...current, [category._id]: event.target.value }))} placeholder="Add a subcategory" /></label><button type="submit">Add subcategory</button></form></div></div>) : <p>No categories yet. Create one above.</p>}
+      </form> : <div className="category-row"><strong>{category.name}</strong><small>{category.groupCount || 0} {(category.groupCount || 0) === 1 ? "group" : "groups"} assigned</small></div>}<div className="category-subcategories"><strong>Subcategories</strong>{category.subcategories?.length ? <ul>{category.subcategories.map((item) => <li key={item._id}>{item.name}</li>)}</ul> : <p>No subcategories. Groups can be assigned directly to this category.</p>}{canManage && <form onSubmit={(event) => createSubcategory(event, category)}><label><span className="sr-only">New subcategory name for {category.name}</span><input required maxLength="120" value={subcategoryNames[category._id] || ""} onChange={(event) => setSubcategoryNames((current) => ({ ...current, [category._id]: event.target.value }))} placeholder="Add a subcategory" /></label><button type="submit">Add subcategory</button></form>}</div></div>) : <p>No categories available.</p>}
     </section>
   </main>;
 }

@@ -183,11 +183,13 @@ const deleteTeacher = asyncHandler(async (req, res, next) => {
 });
 
 const getAllUsers = asyncHandler(async (req, res, next) => {
-    const users = await userServices.getAllUsers();
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
+    const result = await userServices.getAllUsers({ page, limit });
     res.status(200).json({
         success: true,
         message: "Users fetched successfully",
-        data: { users },
+        data: result,
     });
 });
 

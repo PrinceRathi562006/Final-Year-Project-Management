@@ -84,8 +84,16 @@ export const deleteTeacher = createAsyncThunk("deleteTeacher", async (id, thunkA
 
 export const getAllUsers = createAsyncThunk("getAllUsers", async (id, thunkAPI) => {
   try {
-    const res = await axiosInstance.get(`/admin/users`);
-    return res.data.data;
+    let page = 1;
+    let result;
+    const users = [];
+    do {
+      const res = await axiosInstance.get(`/admin/users`, { params: { page, limit: 100 } });
+      result = res.data.data;
+      users.push(...(result.users || []));
+      page += 1;
+    } while (page <= result.pages);
+    return { ...result, users };
   } catch (error){
     toast.error(
       error.response?.data?.message || "Failed to fetch users"

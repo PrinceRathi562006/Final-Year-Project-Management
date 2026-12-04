@@ -46,7 +46,7 @@ const validateUploadedFileSignatures = (req, res, next) => {
         valid = !data.includes(0) && !Buffer.from(data.toString("utf8"), "utf8").some((byte, index) => byte !== data[index]);
         break;
     }
-    if (!valid) return res.status(400).json({ success: false, error: `File content does not match its ${extension || "declared"} type.` });
+    if (!valid) return res.status(400).json({ success: false, message: `File content does not match its ${extension || "declared"} type.` });
   }
   next();
 };
@@ -54,16 +54,16 @@ const validateUploadedFileSignatures = (req, res, next) => {
 const upload = multer({
   storage: multer.memoryStorage(),
   fileFilter,
-  limits: { fileSize: 10 * 1024 * 1024, files: 10 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 5 },
 });
 
 const handleUploadError = (err, req, res, next) => {
   if (err instanceof multer.MulterError) {
-    if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ success: false, error: "File too large. Maximum size is 10MB" });
-    if (err.code === "LIMIT_FILE_COUNT") return res.status(400).json({ success: false, error: "Too many files. Maximum 10 files allowed" });
+    if (err.code === "LIMIT_FILE_SIZE") return res.status(400).json({ success: false, message: "File too large. Maximum size is 5MB" });
+    if (err.code === "LIMIT_FILE_COUNT") return res.status(400).json({ success: false, message: "Too many files. Maximum 5 files allowed" });
   }
   if (err.message && err.message.toLowerCase().includes("invalid file")) {
-    return res.status(400).json({ success: false, error: err.message });
+    return res.status(400).json({ success: false, message: err.message });
   }
   next(err);
 };

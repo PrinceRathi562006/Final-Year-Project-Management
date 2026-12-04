@@ -18,6 +18,187 @@ const projectAccess = async (req, projectId, write = false) => {
   return project;
 };
 
+const taskAccess = (project, taskId) => {
+  const task = project.tasks.id(taskId);
+  if (!task) throw new ErrorHandler("Task not found", 404);
+  return task;
+};
+
+const createTask = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  const title = String(req.body.title || "").trim();
+  const description = String(req.body.description || "").trim();
+  const priority = req.body.priority || "medium";
+  const dueDate = req.body.dueDate ? new Date(req.body.dueDate) : null;
+  const recurring = req.body.recurring || "none";
+  const members = [...new Set([String(project.student), ...(project.teamMembers || []).map(String)])];
+  const assignee = req.body.assignee ? String(req.body.assignee) : null;
+  const subtaskTitles = Array.isArray(req.body.subtasks) ? req.body.subtasks.map((title) => String(title).trim()).filter(Boolean) : [];
+  if (!title || title.length > 160 || description.length > 2000) throw new ErrorHandler("Provide a task title and a description up to 2000 characters", 400);
+  if (!["low", "medium", "high", "urgent"].includes(priority) || !["none", "weekly", "monthly"].includes(recurring)) throw new ErrorHandler("Choose a valid priority and recurrence", 400);
+  if (dueDate && Number.isNaN(dueDate.getTime())) throw new ErrorHandler("Choose a valid due date", 400);
+  if (assignee && (!mongoose.isValidObjectId(assignee) || !members.includes(assignee))) throw new ErrorHandler("Assign this task to a project member", 400);
+  if (subtaskTitles.length > 20 || subtaskTitles.some((subtask) => subtask.length > 160)) throw new ErrorHandler("A task can have up to 20 subtasks of 160 characters", 400);
+  const task = project.tasks.create({ title, description, priority, dueDate, recurring, assignee, createdBy: req.user._id, subtasks: subtaskTitles.map((title) => ({ title, createdBy: req.user._id })) });
+  project.tasks.push(task);
+  project.activity.push({ actor: req.user._id, action: "Task created", details: title });
+  await project.save();
+  await project.populate(["tasks.assignee", "tasks.createdBy", "tasks.subtasks.createdBy"]);
+  if (assignee && assignee !== String(req.user._id)) {
+    const Notification = require("../models/notification");
+    Notification.create({ user: assignee, type: "system", priority: priority === "urgent" ? "high" : "medium", message: `You were assigned: ${title}`, link: "/student/workspace" }).catch((error) => console.error("Task assignment notification failed:", error.message));
+  }
+  res.status(201).json({ success: true, data: { task: project.tasks.id(task._id) } });
+});
+
+const updateTask = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  const task = taskAccess(project, req.params.taskId);
+  const wasDone = task.status === "done";
+  const members = [...new Set([String(project.student), ...(project.teamMembers || []).map(String)])];
+  if (req.body.title !== undefined) {
+    const title = String(req.body.title).trim();
+    if (!title || title.length > 160) throw new ErrorHandler("Task title must be 1 to 160 characters", 400);
+    task.title = title;
+  }
+  if (req.body.description !== undefined) {
+    const description = String(req.body.description).trim();
+    if (description.length > 2000) throw new ErrorHandler("Task description cannot exceed 2000 characters", 400);
+    task.description = description;
+  }
+  if (req.body.status !== undefined) {
+    if (!["todo", "in_progress", "review", "done"].includes(req.body.status)) throw new ErrorHandler("Choose a valid task status", 400);
+    if (req.body.status === "done") {
+      const dependencies = task.dependsOn.map(String);
+      const incomplete = project.tasks.filter((item) => dependencies.includes(String(item._id)) && item.status !== "done");
+      if (incomplete.length) throw new ErrorHandler("Complete this task's dependencies first", 409);
+    }
+    task.status = req.body.status;
+  }
+  if (req.body.priority !== undefined) {
+    if (!["low", "medium", "high", "urgent"].includes(req.body.priority)) throw new ErrorHandler("Choose a valid priority", 400);
+    task.priority = req.body.priority;
+  }
+  if (req.body.dueDate !== undefined) {
+    const dueDate = req.body.dueDate ? new Date(req.body.dueDate) : null;
+    if (dueDate && Number.isNaN(dueDate.getTime())) throw new ErrorHandler("Choose a valid due date", 400);
+    task.dueDate = dueDate;
+  }
+  if (req.body.assignee !== undefined) {
+    const assignee = req.body.assignee ? String(req.body.assignee) : null;
+    if (assignee && (!mongoose.isValidObjectId(assignee) || !members.includes(assignee))) throw new ErrorHandler("Assign this task to a project member", 400);
+    task.assignee = assignee;
+  }
+  if (req.body.recurring !== undefined) {
+    if (!["none", "weekly", "monthly"].includes(req.body.recurring)) throw new ErrorHandler("Choose a valid recurrence", 400);
+    task.recurring = req.body.recurring;
+  }
+  if (req.body.dependsOn !== undefined) {
+    if (!Array.isArray(req.body.dependsOn) || req.body.dependsOn.some((id) => !mongoose.isValidObjectId(id) || String(id) === String(task._id) || !project.tasks.id(id))) throw new ErrorHandler("Dependencies must be other tasks in this project", 400);
+    const requestedDependencies = [...new Set(req.body.dependsOn.map(String))];
+    const reachesTask = (taskId, visited = new Set()) => {
+      if (taskId === String(task._id)) return true;
+      if (visited.has(taskId)) return false;
+      visited.add(taskId);
+      return (project.tasks.id(taskId)?.dependsOn || []).some((dependencyId) => reachesTask(String(dependencyId), visited));
+    };
+    if (requestedDependencies.some((dependencyId) => reachesTask(dependencyId))) throw new ErrorHandler("Task dependencies cannot contain a cycle", 400);
+    task.dependsOn = requestedDependencies;
+  }
+  if (task.status === "done" && project.tasks.some((item) => task.dependsOn.map(String).includes(String(item._id)) && item.status !== "done")) throw new ErrorHandler("Complete this task's dependencies first", 409);
+  project.activity.push({ actor: req.user._id, action: "Task updated", details: task.title });
+  if (task.status === "done" && !wasDone && task.recurring !== "none") {
+    const nextDate = new Date(task.dueDate || Date.now());
+    if (task.recurring === "weekly") nextDate.setDate(nextDate.getDate() + 7);
+    else {
+      const originalDay = nextDate.getDate();
+      nextDate.setDate(1);
+      nextDate.setMonth(nextDate.getMonth() + 1);
+      const finalDay = new Date(nextDate.getFullYear(), nextDate.getMonth() + 1, 0).getDate();
+      nextDate.setDate(Math.min(originalDay, finalDay));
+    }
+    project.tasks.push({ title: task.title, description: task.description, priority: task.priority, dueDate: nextDate, assignee: task.assignee, recurring: task.recurring, createdBy: task.createdBy, subtasks: task.subtasks.map((subtask) => ({ title: subtask.title, createdBy: req.user._id })) });
+    project.activity.push({ actor: req.user._id, action: "Recurring task scheduled", details: `${task.title} · ${nextDate.toLocaleDateString()}` });
+  }
+  await project.save();
+  await project.populate(["tasks.assignee", "tasks.createdBy", "tasks.comments.author", "tasks.subtasks.createdBy"]);
+  res.json({ success: true, data: { task: project.tasks.id(task._id) } });
+});
+
+const addTaskComment = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  const task = taskAccess(project, req.params.taskId);
+  const body = String(req.body.body || "").trim();
+  if (!body || body.length > 1000) throw new ErrorHandler("Comment must be 1 to 1000 characters", 400);
+  task.comments.push({ author: req.user._id, body });
+  project.activity.push({ actor: req.user._id, action: "Task comment added", details: `${task.title}: ${body.slice(0, 120)}` });
+  await project.save();
+  await project.populate("tasks.comments.author", "name role");
+  const mentionNames = [...new Set([...body.matchAll(/@([\w.-]+)/g)].map((match) => match[1].toLowerCase()))];
+  if (mentionNames.length) {
+    const memberIds = [...new Set([String(project.student), ...(project.teamMembers || []).map(String)])];
+    const members = await User.find({ _id: { $in: memberIds } }).select("name email").lean();
+    const mentioned = members.filter((member) => mentionNames.includes(member.name.split(/\s+/)[0].toLowerCase()) || mentionNames.includes(member.email.split("@")[0].toLowerCase())).filter((member) => String(member._id) !== String(req.user._id));
+    if (mentioned.length) {
+      const Notification = require("../models/notification");
+      await Notification.insertMany(mentioned.map((member) => ({ user: member._id, type: "system", priority: "medium", message: `${req.user.name} mentioned you on “${task.title}”`, link: "/student/workspace" })));
+    }
+  }
+  res.status(201).json({ success: true, data: { comments: project.tasks.id(task._id).comments } });
+});
+
+const addTaskSubtask = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  const task = taskAccess(project, req.params.taskId);
+  const title = String(req.body.title || "").trim();
+  if (!title || title.length > 160 || task.subtasks.length >= 20) throw new ErrorHandler("Provide a subtask title; each task supports up to 20 subtasks", 400);
+  task.subtasks.push({ title, createdBy: req.user._id });
+  project.activity.push({ actor: req.user._id, action: "Subtask added", details: `${task.title}: ${title}` });
+  await project.save();
+  res.status(201).json({ success: true, data: { subtasks: task.subtasks } });
+});
+
+const updateTaskSubtask = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  const task = taskAccess(project, req.params.taskId);
+  const subtask = task.subtasks.id(req.params.subtaskId);
+  if (!subtask) throw new ErrorHandler("Subtask not found", 404);
+  if (req.body.completed !== undefined) {
+    if (typeof req.body.completed !== "boolean") throw new ErrorHandler("Subtask completion must be true or false", 400);
+    subtask.completed = req.body.completed;
+  }
+  if (req.body.title !== undefined) {
+    const title = String(req.body.title).trim();
+    if (!title || title.length > 160) throw new ErrorHandler("Subtask title must be 1 to 160 characters", 400);
+    subtask.title = title;
+  }
+  await project.save();
+  res.json({ success: true, data: { subtask } });
+});
+
+const addTaskTime = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  const task = taskAccess(project, req.params.taskId);
+  const hours = Number(req.body.hours);
+  const note = String(req.body.note || "").trim();
+  if (!Number.isFinite(hours) || hours < 0.1 || hours > 24 || note.length > 500) throw new ErrorHandler("Enter 0.1 to 24 hours and a note up to 500 characters", 400);
+  task.timeEntries.push({ user: req.user._id, hours, note });
+  project.activity.push({ actor: req.user._id, action: "Task time logged", details: `${task.title}: ${hours}h` });
+  await project.save();
+  res.status(201).json({ success: true, data: { timeEntries: task.timeEntries } });
+});
+
+const deleteTask = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  const task = taskAccess(project, req.params.taskId);
+  const taskTitle = task.title;
+  if (project.tasks.some((item) => item.dependsOn.some((id) => String(id) === String(task._id)))) throw new ErrorHandler("Remove this task from other task dependencies first", 409);
+  task.deleteOne();
+  project.activity.push({ actor: req.user._id, action: "Task deleted", details: taskTitle });
+  await project.save();
+  res.json({ success: true, message: "Task deleted" });
+});
+
 const addMilestone = asyncHandler(async (req, res) => {
   const project = await projectAccess(req, req.params.projectId, true);
   const title = String(req.body.title || "").trim();
@@ -33,6 +214,8 @@ const updateMilestone = asyncHandler(async (req, res) => {
   const project = await projectAccess(req, req.params.projectId, true);
   const milestone = project.milestones.id(req.params.milestoneId);
   if (!milestone) throw new ErrorHandler("Milestone not found", 404);
+  if (milestone.approvedAt && req.user.role === "Student") throw new ErrorHandler("A signed-off milestone cannot be edited", 403);
+  const previousStatus = milestone.status;
   if (req.body.title !== undefined) milestone.title = String(req.body.title).trim();
   if (req.body.description !== undefined) milestone.description = req.body.description;
   if (req.body.dueDate !== undefined) {
@@ -47,7 +230,13 @@ const updateMilestone = asyncHandler(async (req, res) => {
     milestone.approvedBy = milestone.status === "completed" ? req.user._id : null;
     milestone.approvedAt = milestone.status === "completed" ? new Date() : null;
   }
-  project.activity.push({ actor: req.user._id, action: milestone.status === "completed" ? "Milestone signed off" : "Milestone updated", details: milestone.title });
+  if (req.body.status !== undefined && req.body.status !== previousStatus && milestone.status === "completed") {
+    milestone.approvedBy = req.user._id;
+    milestone.approvedAt = new Date();
+    project.activity.push({ actor: req.user._id, action: "Milestone signed off", details: milestone.title });
+  } else {
+    project.activity.push({ actor: req.user._id, action: "Milestone updated", details: milestone.title });
+  }
   await project.save();
   res.json({ success: true, data: { milestones: project.milestones, activity: project.activity } });
 });
@@ -63,6 +252,21 @@ const contribute = asyncHandler(async (req, res) => {
   await project.save();
   await project.populate("contributions.student", "name rollNo");
   res.status(201).json({ success: true, data: { contributions: project.contributions } });
+});
+
+const setContributionApproval = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  if (req.user.role === "Student") throw new ErrorHandler("Only staff can approve contributions", 403);
+  const contribution = project.contributions.id(req.params.contributionId);
+  if (!contribution) throw new ErrorHandler("Contribution not found", 404);
+  const approved = req.body.approved === undefined ? true : req.body.approved;
+  if (typeof approved !== "boolean") throw new ErrorHandler("Approval must be true or false", 400);
+  contribution.approved = approved;
+  contribution.approvedBy = approved ? req.user._id : null;
+  project.activity.push({ actor: req.user._id, action: approved ? "Contribution approved" : "Contribution approval removed", details: contribution.description });
+  await project.save();
+  await project.populate("contributions.approvedBy", "name");
+  res.json({ success: true, data: { contribution } });
 });
 
 const setRubric = asyncHandler(async (req, res) => {
@@ -98,8 +302,14 @@ const peerReview = asyncHandler(async (req, res) => {
 
 const projectWorkspace = asyncHandler(async (req, res) => {
   const project = await projectAccess(req, req.params.projectId);
-  await project.populate(["activity.actor", "contributions.student", "rubricScores.assessedBy", "peerReviews.reviewer", "peerReviews.reviewee"]);
-  res.json({ success: true, data: { milestones: project.milestones, activity: project.activity, contributions: project.contributions, rubricScores: project.rubricScores, peerReviews: project.peerReviews } });
+  await project.populate(["activity.actor", "contributions.student", "rubricScores.assessedBy", "peerReviews.reviewer", "peerReviews.reviewee", "tasks.assignee", "tasks.createdBy", "tasks.comments.author", "tasks.subtasks.createdBy", "tasks.timeEntries.user"]);
+  const peerReviews = req.user.role === "Student"
+    ? project.peerReviews.filter((review) => String(review.reviewer?._id || review.reviewer) === String(req.user._id))
+    : project.peerReviews;
+  const activity = req.user.role === "Student"
+    ? project.activity.map((entry) => entry.action === "Peer review submitted" ? { ...entry.toObject(), actor: null } : entry)
+    : project.activity;
+  res.json({ success: true, data: { milestones: project.milestones, activity, contributions: project.contributions, rubricScores: project.rubricScores, peerReviews, tasks: project.tasks } });
 });
 
 const archive = asyncHandler(async (req, res) => {
@@ -128,15 +338,19 @@ const archive = asyncHandler(async (req, res) => {
 });
 
 const reports = asyncHandler(async (_req, res) => {
-  const [byStatus, byDepartment, bySupervisor] = await Promise.all([
+  const [byStatus, byDepartment, bySupervisor, byTaskStatus, taskWorkload, projectHealth, taskHours] = await Promise.all([
     Project.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
     Project.aggregate([{ $lookup: { from: "users", localField: "student", foreignField: "_id", as: "student" } }, { $unwind: "$student" }, { $group: { _id: "$student.department", count: { $sum: 1 } } }, { $sort: { count: -1 } }]),
     Project.aggregate([{ $group: { _id: "$supervisor", count: { $sum: 1 } } }, { $lookup: { from: "users", localField: "_id", foreignField: "_id", as: "supervisor" } }, { $unwind: { path: "$supervisor", preserveNullAndEmptyArrays: true } }, { $project: { _id: 0, supervisor: "$supervisor.name", count: 1 } }, { $sort: { count: -1 } }]),
+    Project.aggregate([{ $unwind: "$tasks" }, { $group: { _id: "$tasks.status", count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
+    Project.aggregate([{ $unwind: "$tasks" }, { $group: { _id: "$tasks.assignee", count: { $sum: 1 } } }, { $lookup: { from: "users", localField: "_id", foreignField: "_id", as: "assignee" } }, { $unwind: { path: "$assignee", preserveNullAndEmptyArrays: true } }, { $project: { _id: 0, assignee: { $ifNull: ["$assignee.name", "Unassigned"] }, count: 1 } }, { $sort: { count: -1 } }]),
+    Project.aggregate([{ $unwind: { path: "$tasks", preserveNullAndEmptyArrays: true } }, { $group: { _id: "$_id", title: { $first: "$title" }, total: { $sum: { $cond: [{ $ifNull: ["$tasks._id", false] }, 1, 0] } }, completed: { $sum: { $cond: [{ $eq: ["$tasks.status", "done"] }, 1, 0] } }, overdue: { $sum: { $cond: [{ $and: [{ $ne: ["$tasks.status", "done"] }, { $ne: ["$tasks.dueDate", null] }, { $lt: ["$tasks.dueDate", new Date()] }] }, 1, 0] } } } }, { $project: { _id: 0, project: "$title", total: 1, completed: 1, overdue: 1, health: { $cond: [{ $eq: ["$total", 0] }, "not started", { $cond: [{ $gt: ["$overdue", 0] }, "at risk", { $cond: [{ $eq: ["$completed", "$total"] }, "complete", "on track"] }] }] } } }, { $sort: { overdue: -1, total: -1 } }]),
+    Project.aggregate([{ $unwind: "$tasks" }, { $unwind: "$tasks.timeEntries" }, { $group: { _id: "$tasks.timeEntries.user", hours: { $sum: "$tasks.timeEntries.hours" } } }, { $lookup: { from: "users", localField: "_id", foreignField: "_id", as: "user" } }, { $unwind: { path: "$user", preserveNullAndEmptyArrays: true } }, { $project: { _id: 0, member: { $ifNull: ["$user.name", "Unknown"] }, hours: 1 } }, { $sort: { hours: -1 } }]),
   ]);
-  res.json({ success: true, data: { byStatus, byDepartment, bySupervisor } });
+  res.json({ success: true, data: { byStatus, byDepartment, bySupervisor, byTaskStatus, taskWorkload, projectHealth, taskHours } });
 });
 
-const calendar = asyncHandler(async (req, res) => {
+const loadCalendarEvents = async (req) => {
   const Deadline = require("../models/deadline");
   const MeetingRequest = require("../models/meetingRequest");
   const user = req.user;
@@ -144,39 +358,32 @@ const calendar = asyncHandler(async (req, res) => {
   const projectQuery = user.role === "Admin" ? {} : user.role === "Teacher"
     ? { $or: [{ supervisor: user._id }, { student: { $in: assignedStudents } }, { teamMembers: { $in: assignedStudents } }] }
     : { $or: [{ student: user._id }, { teamMembers: user._id }] };
-  const projects = await Project.find(projectQuery).select("_id title deadline").lean();
+  const projects = await Project.find(projectQuery).select("_id title deadline tasks._id tasks.title tasks.dueDate tasks.status").lean();
   const projectIds = projects.map((project) => project._id);
   const deadlineQuery = user.role === "Admin" ? {} : { $or: [{ project: null }, { project: { $in: projectIds } }] };
-  const deadlines = await Deadline.find(deadlineQuery).select("name dueDate project").lean();
+  const deadlines = await Deadline.find(deadlineQuery).select("_id name dueDate project").populate("project", "title").sort({ dueDate: 1 }).lean();
   const meetingQuery = user.role === "Admin" ? {} : user.role === "Teacher" ? { supervisor: user._id } : { student: user._id };
-  const meetings = await MeetingRequest.find(meetingQuery).select("requestedAt startAt endAt status").lean();
+  const meetings = await MeetingRequest.find(meetingQuery).select("_id requestedAt startAt endAt status").lean();
+  return [
+    ...projects.filter((project) => project.deadline).map((project) => ({ id: `project-${project._id}`, title: `${project.title} deadline`, date: project.deadline, kind: "Project deadline" })),
+    ...projects.flatMap((project) => (project.tasks || []).filter((task) => task.dueDate && task.status !== "done").map((task) => ({ id: `task-${project._id}-${task._id}`, title: `${task.title} · ${project.title}`, date: task.dueDate, kind: "Task due" }))),
+    ...deadlines.map((deadline) => ({ id: `deadline-${deadline._id}`, title: deadline.name, date: deadline.dueDate, kind: deadline.project?.title || "General deadline" })),
+    ...meetings.map((meeting) => ({ id: `meeting-${meeting._id}`, title: `Project meeting (${meeting.status})`, date: meeting.startAt || meeting.requestedAt, endAt: meeting.endAt, kind: "Project meeting" })),
+  ].sort((a, b) => new Date(a.date) - new Date(b.date));
+};
+
+const calendar = asyncHandler(async (req, res) => {
+  const events = await loadCalendarEvents(req);
   const escape = (value) => String(value || "").replace(/\\/g, "\\\\").replace(/,/g, "\\,").replace(/;/g, "\\;").replace(/\r?\n/g, "\\n");
-  const events = [...projects.filter((p) => p.deadline).map((p) => ({ title: `${p.title} deadline`, date: p.deadline })), ...deadlines.map((d) => ({ title: d.name, date: d.dueDate })), ...meetings.map((meeting) => ({ title: `Project meeting (${meeting.status})`, date: meeting.startAt || meeting.requestedAt, endAt: meeting.endAt }))];
   const stamp = (date) => new Date(date).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ProjectHub//Calendar//EN", ...events.flatMap((event, i) => ["BEGIN:VEVENT", `UID:${i}-${Date.now()}@projecthub`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(event.date)}`, ...(event.endAt ? [`DTEND:${stamp(event.endAt)}`] : []), `SUMMARY:${escape(event.title)}`, "END:VEVENT"]), "END:VCALENDAR"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ProjectHub//Calendar//EN", ...events.flatMap((event) => ["BEGIN:VEVENT", `UID:${event.id}@projecthub`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(event.date)}`, ...(event.endAt ? [`DTEND:${stamp(event.endAt)}`] : []), `SUMMARY:${escape(event.title)}`, "END:VEVENT"]), "END:VCALENDAR"];
   res.type("text/calendar").set("Content-Disposition", "attachment; filename=projecthub-calendar.ics").send(lines.join("\r\n"));
 });
 
 const calendarEvents = asyncHandler(async (req, res) => {
-  const Deadline = require("../models/deadline");
-  const user = req.user;
-  const assignedStudents = user.role === "Teacher" ? await User.find({ supervisor: user._id }).distinct("_id") : [];
-  const projectQuery = user.role === "Admin" ? {} : user.role === "Teacher"
-    ? { $or: [{ supervisor: user._id }, { student: { $in: assignedStudents } }, { teamMembers: { $in: assignedStudents } }] }
-    : { $or: [{ student: user._id }, { teamMembers: user._id }] };
-  const projects = await Project.find(projectQuery).select("_id title deadline").lean();
-  const projectIds = projects.map((project) => project._id);
-  const deadlineQuery = user.role === "Admin" ? {} : { $or: [{ project: null }, { project: { $in: projectIds } }] };
-  const deadlines = await Deadline.find(deadlineQuery).select("name dueDate project").populate("project", "title").sort({ dueDate: 1 }).lean();
-  const events = [...projects.filter((project) => project.deadline).map((project) => ({ title: `${project.title} deadline`, date: project.deadline, kind: "Project deadline" })), ...deadlines.map((deadline) => ({ title: deadline.name, date: deadline.dueDate, kind: deadline.project?.title || "General deadline" }))].sort((a, b) => new Date(a.date) - new Date(b.date));
-  const MeetingRequest = require("../models/meetingRequest");
-  const meetingQuery = user.role === "Admin" ? {} : user.role === "Teacher" ? { supervisor: user._id } : { student: user._id };
-  const meetings = await MeetingRequest.find(meetingQuery).select("requestedAt startAt endAt status").lean();
-  events.push(...meetings.map((meeting) => ({ title: `Project meeting (${meeting.status})`, date: meeting.startAt || meeting.requestedAt, endAt: meeting.endAt, kind: "Project meeting" })));
-  events.sort((a, b) => new Date(a.date) - new Date(b.date));
+  const events = (await loadCalendarEvents(req)).map(({ id, ...event }) => event);
   res.json({ success: true, data: { events } });
 });
-
 const listAnnouncements = asyncHandler(async (req, res) => {
   const announcements = await Announcement.find({ published: true, audience: req.user.role }).populate("createdBy", "name role").sort({ createdAt: -1 }).limit(100).lean();
   res.json({ success: true, data: { announcements } });
@@ -202,4 +409,4 @@ const createAnnouncement = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { announcement } });
 });
 
-module.exports = { addMilestone, updateMilestone, contribute, setRubric, peerReview, projectWorkspace, archive, reports, calendar, calendarEvents, listAnnouncements, getPreferences, updatePreferences, createAnnouncement };
+module.exports = { addMilestone, updateMilestone, contribute, setContributionApproval, setRubric, peerReview, projectWorkspace, createTask, updateTask, addTaskComment, addTaskSubtask, updateTaskSubtask, addTaskTime, deleteTask, archive, reports, calendar, calendarEvents, listAnnouncements, getPreferences, updatePreferences, createAnnouncement };

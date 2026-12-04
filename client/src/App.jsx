@@ -38,10 +38,10 @@ const GroupCategoriesPage = lazy(() => import("./pages/groups/GroupCategoriesPag
 const WorkspaceTools = lazy(() => import("./pages/WorkspaceTools"));
 import { useDispatch, useSelector } from "react-redux";
 import { getUser } from "./store/slices/authSlice";
+import { getAllUsers } from "./store/slices/adminSlice";
 import { ToastContainer } from "react-toastify";
 import { Loader } from "lucide-react";
 import BowArrowClickEffect from "./components/BowArrowClickEffect";
-import { getAllUsers } from "./store/slices/adminSlice";
 import { authSessionExpired } from "./store/slices/authSlice";
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
@@ -83,9 +83,7 @@ const App = () => {
   }, [dispatch]);
 
   useEffect(() => {
-    if(authUser?.role === "Admin"){
-      dispatch(getAllUsers());
-    }
+    if (authUser?.role === "Admin") dispatch(getAllUsers());
   }, [authUser?.role, dispatch]);
 
   if (isCheckingAuth && !authUser) {

@@ -1,0 +1,92 @@
+﻿PROJECTHUB — PROJECT ANALYSIS REPORT
+Generated: 3 December 2026
+
+1. PROJECT OVERVIEW
+ProjectHub is a web application for coordinating final-year academic projects. It provides separate workspaces for administrators, teachers/supervisors, and students. The application combines project proposal submission and review, supervisor assignment, team formation, file exchange, milestone and deadline tracking, meetings, feedback, notifications, and project reporting.
+
+The product is implemented as a browser-based single-page application backed by a REST API and MongoDB. The interface is built with React and Vite. The API uses Node.js and Express. User sessions use JWTs in cookies, and the server checks role and project relationships before allowing protected operations.
+
+2. USER TYPES AND ACCOUNT ACCESS
+• Administrator: manages institutional users and project setup, reviews project proposals, manages groups and academic dates, and sees reporting tools.
+• Teacher: maintains a supervisor profile, reviews supervision requests, works with assigned students and their submissions, schedules meetings, gives feedback, reviews files, and manages groups within the permitted scope.
+• Student: submits project work, requests a supervisor, joins or forms a group, manages files, communicates with a supervisor, and tracks project work.
+
+There is no public self-registration. An authenticated administrator creates student and teacher accounts. The initial administrator is provisioned using a server setup command and bootstrap environment settings. Login and password recovery are provided. Password recovery links expire after 15 minutes. Users can update profile information and change their password. Login and password-recovery attempts are rate-limited. The application supports session restoration and role-specific route protection; unauthorized roles are redirected to their own workspace.
+
+3. ADMINISTRATOR FEATURES
+User administration
+• Create, edit, list, and delete student accounts. Student records include name, email, department, and roll number.
+• Create, edit, list, and delete teacher accounts. Teacher profiles include department, areas of expertise, and a maximum student capacity.
+• Assign or remove supervisors for students. The server prevents a teacher's maximum capacity from being reduced below their current assigned count.
+• View dashboard counts for students, teachers, projects, pending projects, assigned and unassigned students, and upcoming deadlines.
+
+Project administration
+• Review submitted proposals and filter/search the project register by status or project/student text.
+• Approve, reject with a required explanation, or mark an approved project completed.
+• Set or remove project-specific deadlines.
+• View project descriptions, student/team information, supervisor, submission date, and attached files. Project files can be previewed where safe or downloaded.
+• Project status decisions create in-app notifications. Approval and revision-request decisions also attempt email delivery when email is configured.
+
+Groups and academic calendar
+• Create, edit, review, and delete group categories and manage category subcategories.
+• Create and manage student groups, membership, invitations, leadership, project links, and group review decisions.
+• Create, edit, associate with a project, and delete academic deadlines. Deadlines can apply to all projects or one selected project. The calendar view supports upcoming and past-due filters.
+
+Reporting
+• View project totals grouped by status, student department, and supervisor.
+• Export the grouped report data as a CSV file from the shared workspace.
+
+4. TEACHER FEATURES
+• View a dashboard and lists of assigned students and supervised projects.
+• Review incoming student supervisor requests and view request history; accept or reject requests.
+• Update the deadline of an assigned project and review its status, subject to authorization.
+• Provide positive, negative, or general feedback on project work. Students receive feedback notifications.
+• View and download or preview files belonging to assigned projects.
+• Schedule meetings with students, respond to meeting requests, and review meeting status/details.
+• Work with groups, invite/manage students in the teacher's authorized scope, and review group proposals and status.
+• Add project rubric scores as staff through the shared project workspace.
+
+5. STUDENT FEATURES
+• View a dashboard with project-related status and summary information.
+• Submit an individual project proposal with title and description, view proposal status, and read remarks when changes are requested.
+• Browse available supervisors and submit a supervisor request with a short message. View the current supervisor and request status.
+• Create a group, invite students using their roll numbers, respond to invitations, choose a leader, and submit a group proposal. Rejected groups can be resubmitted for review.
+• Upload up to ten files per upload operation. Supported project file categories include proposal, report, presentation, code, and other. Existing files can be viewed, downloaded, and deleted by authorized project students. File versions are tracked by category and original filename.
+• View supervisor feedback, in-app notifications, and personal profile details.
+• Request a meeting or respond to a teacher-proposed meeting.
+• Log project contributions with a description, date, and hours. Students can submit or update a 1-to-5 peer evaluation of another team member.
+• Update milestone status. A student completion action is recorded as submitted for staff sign-off.
+
+6. SHARED PROJECT WORKSPACE
+• Search and browse an authorized project archive. Available filters include status, year, department, supervisor, and text search. Results are paginated. Students see their own/team projects; teachers see projects in their supervision scope; administrators can access the full archive.
+• Project workspace details include milestones, activity history, contributions, peer reviews, and rubric scores.
+• Add milestones with a title, description, and due date; update milestone information and status. Project activity records important changes.
+• Staff can add rubric assessment scores with a criterion, score, maximum score, and comment.
+• Administrators can publish announcements for selected role audiences. Announcements are shown to the intended audience and trigger in-app notifications.
+• Users can view upcoming role-scoped project deadlines, institutional deadlines, and meetings. The workspace can export a role-scoped iCalendar (.ics) file.
+• Users can enable or disable project-related email updates in their preferences.
+
+7. NOTIFICATIONS AND AUTOMATION
+The system supports in-app notifications for supervisor requests, proposal approvals/rejections, feedback, deadlines, meetings, announcements, and general/system events. Users can mark a notification read individually or mark all notifications read. Deadline reminders are generated for project and scheduled deadlines three days and one day before the due date, using the configured reminder timezone (default Asia/Kolkata). Reminder keys prevent duplicate reminders for the same user, deadline, and interval. The server runs the reminder scheduler daily and also performs a reminder pass during startup.
+
+8. FILES, PRIVACY, AND ACCESS
+Project uploads can use private Cloudinary storage when configured; local upload storage is also represented for existing files. The upload middleware validates uploaded file signatures and imposes file count/size/type controls. File viewing and download endpoints check the user's role and relationship to the project. The application avoids exposing stored file URLs in normal project JSON responses. Email delivery requires SMTP configuration. Without Cloudinary and SMTP configuration, those integrations are unavailable or limited to the configured local behavior.
+
+9. MAIN SCREENS
+Authentication: login, forgot password, and reset password.
+Administrator: dashboard, students, teachers, supervisor assignment, deadlines, projects, groups, group categories, and shared workspace.
+Teacher: dashboard, requests, assigned students, files, meetings, groups, group categories, and shared workspace.
+Student: dashboard, proposal submission, file uploads, supervisor, feedback, notifications, profile, meetings, groups, and shared workspace.
+All authenticated roles also use common navigation/layout, loading states, notifications/toasts, and a not-found fallback.
+
+10. TECHNOLOGY SUMMARY
+Frontend: React 19, Vite, React Router, Redux Toolkit, Axios, Tailwind CSS, Recharts, Three.js/React Three Fiber, Framer Motion, and Lucide icons.
+Backend: Node.js, Express 5, MongoDB with Mongoose, bcrypt password hashing, JWT authentication cookies, Helmet security headers, CORS controls, Multer upload handling, Cloudinary integration, Nodemailer email, and node-cron scheduled jobs.
+
+11. CONFIGURATION AND OPERATION
+The server requires MongoDB and a JWT secret. The frontend API address is configured through VITE_API_URL. File storage integration requires Cloudinary credentials. Password-reset and outbound project email require SMTP settings. Production deployment requires HTTPS for secure cookies and matching frontend-origin configuration. MongoDB transactions used for team operations require a replica set. A health-check endpoint is available at /health. The repository includes server tests for group categories, role authorization, and project schema behavior; client scripts include lint and production build commands.
+
+12. PROJECT SCOPE NOTES
+The implemented feature set covers common project coordination and supervision workflows. The repository does not establish a dedicated chat system, video conferencing, or a full learning-management system; communication is through requests, feedback, meetings, announcements, and notifications. Reports focus on project counts by status, department, and supervisor. The README advises institutions to define retention/deletion rules for student records and uploaded files before production use.
+
+END OF REPORT

@@ -31,6 +31,8 @@ const userSchema = new mongoose.Schema({
     },
     resetPasswordToken: String,
     resetPasswordExpires: Date,
+    passwordChangedAt: Date,
+    tokenVersion: { type: Number, default: 0 },
 
     department: {
         type: String,
@@ -79,7 +81,7 @@ userSchema.pre("save", async function(){
 });
 
 userSchema.methods.generateToken = function(){
-    return jwt.sign({ id: this.id}, process.env.JWT_SECRET, {
+    return jwt.sign({ id: this.id, tokenVersion: this.tokenVersion || 0 }, process.env.JWT_SECRET, {
         expiresIn: process.env.JWT_EXPIRE,
     })
 };
