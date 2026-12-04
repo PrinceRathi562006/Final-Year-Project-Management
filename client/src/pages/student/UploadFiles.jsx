@@ -31,8 +31,8 @@ import {
 import "./UploadFiles.css";
 import ProjectCountdown from "../../components/ProjectCountdown";
 
-const MAX_FILES = 10;
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_FILES = 5;
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const ACCEPTED_EXTENSIONS = new Set([
   ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".zip", ".rar", ".tar",
   ".jpg", ".jpeg", ".png", ".gif", ".txt", ".js", ".css", ".html", ".json",
@@ -116,7 +116,7 @@ export default function UploadFiles() {
       if (!ACCEPTED_EXTENSIONS.has(getExtension(file.name))) {
         errors.push(`${file.name}: file type is not supported.`);
       } else if (file.size > MAX_FILE_SIZE) {
-        errors.push(`${file.name}: maximum file size is 10 MB.`);
+        errors.push(`${file.name}: maximum file size is 5 MB.`);
       } else {
         validFiles.push(file);
       }
@@ -285,7 +285,7 @@ export default function UploadFiles() {
                     </section>
                   ))}
                 </div>
-                <small className="upload-file-guidance">Up to {MAX_FILES} files total · 10 MB per file</small>
+                <small className="upload-file-guidance">Up to {MAX_FILES} files total · 5 MB per file</small>
 
                 {selectedFiles.length > 0 && <div className="upload-queue"><div className="upload-queue__heading"><span>Ready to Upload</span><b>{selectedFiles.length}/{MAX_FILES}</b></div>{selectedFiles.map((entry) => {
                   const { file, category } = entry;

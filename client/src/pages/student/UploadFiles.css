@@ -23,7 +23,8 @@
 .upload-files-compose__heading small { color:#8b806e;font:8px 'DM Mono',monospace;letter-spacing:.1em; }
 .upload-files-compose__heading h2 { margin:0;color:#292820;font:400 25px 'Instrument Serif',serif; }
 .upload-files-project { display:flex;align-items:center;gap:9px;margin:14px 0;padding:10px;border:1px solid #DCD2C1;background:#F4E9DD; }
-.upload-files-project>span { display:grid;width:30px;height:30px;flex:none;place-items:center;border:1px solid #DCD2C1;border-radius:50%;background:#FFFCF5;color:#344E41; }
+.upload-files-project>span:first-child { display:grid;width:30px;height:30px;flex:none;place-items:center;border:1px solid #DCD2C1;border-radius:50%;background:#FFFCF5;color:#344E41; }
+.upload-files-project .project-countdown { width:max-content;height:auto;margin-left:auto;flex:none;border-radius:20px;white-space:nowrap; }
 .upload-files-project>div { display:grid;min-width:0;gap:3px; }
 .upload-files-project small { color:#8b806e;font:7px 'DM Mono',monospace;letter-spacing:.08em; }
 .upload-files-project strong { overflow:hidden;color:#403a30;text-overflow:ellipsis;white-space:nowrap;font:400 17px 'Instrument Serif',serif; }

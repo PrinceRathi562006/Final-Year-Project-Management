@@ -19,6 +19,7 @@ const projectSchema = new mongoose.Schema({
         required: [true, "Project title is required"],
         trim: true,
     },
+    githubRepoUrl: { type: String, trim: true, maxlength: 300, default: "" },
     description: {
         type: String,
         maxlength: [2000, "Description cannot be more than 2000 characters"],
@@ -109,6 +110,7 @@ const projectSchema = new mongoose.Schema({
         dueDate: { type: Date, default: null },
         assignee: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
         dependsOn: [{ type: mongoose.Schema.Types.ObjectId }],
+        attachments: [{ type: mongoose.Schema.Types.ObjectId }],
         recurring: { type: String, enum: ["none", "weekly", "monthly"], default: "none" },
         subtasks: [new mongoose.Schema({
             title: { type: String, required: true, trim: true, maxlength: 160 },
@@ -162,6 +164,11 @@ const projectSchema = new mongoose.Schema({
         actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
         action: { type: String, required: true, maxlength: 120 },
         details: { type: String, maxlength: 1000, default: "" },
+    }, { timestamps: true })],
+    chatMessages: [new mongoose.Schema({
+        author: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+        body: { type: String, required: true, trim: true, maxlength: 1500 },
+        attachments: [{ type: mongoose.Schema.Types.ObjectId }],
     }, { timestamps: true })],
     deadline: {
         type: Date,
