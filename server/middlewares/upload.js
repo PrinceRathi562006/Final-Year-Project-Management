@@ -4,6 +4,7 @@ const path = require("path");
 const allowedExtensions = new Set([
   ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".zip", ".rar", ".tar",
   ".jpg", ".jpeg", ".png", ".gif", ".txt",
+  ".js", ".css", ".html", ".json",
 ]);
 
 const fileFilter = (req, file, cb) => {
@@ -42,6 +43,10 @@ const validateUploadedFileSignatures = (req, res, next) => {
       case ".rar": valid = hasSignature(data, [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07]); break;
       case ".tar": valid = data.length > 262 && data.toString("ascii", 257, 262) === "ustar"; break;
       case ".txt":
+      case ".js":
+      case ".css":
+      case ".html":
+      case ".json":
         // Plain text has no fixed magic value; reject binary data and invalid UTF-8 instead.
         valid = !data.includes(0) && !Buffer.from(data.toString("utf8"), "utf8").some((byte, index) => byte !== data[index]);
         break;

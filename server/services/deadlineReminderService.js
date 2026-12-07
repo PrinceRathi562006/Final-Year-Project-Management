@@ -37,9 +37,10 @@ async function sendDeadlineReminders(now = new Date(), timeZone = REMINDER_TIMEZ
     const followingDay = new Date(Date.UTC(nextTargetDay.getUTCFullYear(), nextTargetDay.getUTCMonth(), nextTargetDay.getUTCDate() + 1));
     const dueEnd = zonedMidnight(followingDay.getUTCFullYear(), followingDay.getUTCMonth() + 1, followingDay.getUTCDate(), timeZone);
 
-    const [projectDeadlines, scheduledDeadlines] = await Promise.all([
+    const [projectDeadlines, scheduledDeadlines, taskProjects] = await Promise.all([
       Project.find({ status: { $in: ["pending", "approved"] }, deadline: { $gte: dueStart, $lt: dueEnd } }).select("_id title student teamMembers").lean(),
       Deadline.find({ dueDate: { $gte: dueStart, $lt: dueEnd } }).select("_id name project").populate("project", "student teamMembers title").lean(),
+      Project.find({ status: { $in: ["pending", "approved"] }, tasks: { $elemMatch: { dueDate: { $gte: dueStart, $lt: dueEnd }, status: { $ne: "done" } } } }).select("_id title student teamMembers tasks").lean(),
     ]);
 
     for (const project of projectDeadlines) {
@@ -64,6 +65,22 @@ async function sendDeadlineReminders(now = new Date(), timeZone = REMINDER_TIMEZ
           update: { $setOnInsert: { user: userId, message, type: "deadline", link: "/student/notifications", priority: days === 1 ? "high" : "medium", reminderKey } },
           upsert: true,
         } });
+      }
+    }
+
+    for (const project of taskProjects) {
+      const members = [...new Set([String(project.student), ...(project.teamMembers || []).map(String)])];
+      for (const task of project.tasks || []) {
+        if (task.status === "done" || !task.dueDate || task.dueDate < dueStart || task.dueDate >= dueEnd) continue;
+        const recipients = task.assignee ? [String(task.assignee)] : members;
+        for (const userId of new Set(recipients)) {
+          const reminderKey = `task:${project._id}:${task._id}:${days}d`;
+          operations.push({ updateOne: {
+            filter: { user: userId, reminderKey },
+            update: { $setOnInsert: { user: userId, message: reminderMessage(`${task.title} (${project.title})`, days), type: "deadline", link: "/student/workspace", priority: days === 1 ? "high" : "medium", reminderKey } },
+            upsert: true,
+          } });
+        }
       }
     }
   }

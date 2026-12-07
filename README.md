@@ -22,11 +22,11 @@ Student and Teacher accounts are registered by an authenticated Admin through th
 - Admins manage users, supervisor assignments, deadlines, project reviews, groups, announcements and reports.
 - Students submit proposals, request supervisors, join groups, upload files, log contributions, view feedback and manage meetings.
 - Teachers review proposals, supervise projects, score rubrics, manage milestones, meet with students and review files.
-- The Project workspace provides a searchable authorized archive, milestone tracking, activity, contribution logs, assessment rubrics, announcements and an `.ics` calendar export.
+- The Project workspace provides task boards and timelines, comments and mentions, project chat with existing-file attachments, public GitHub repository browsing, an AI planning assistant, milestone tracking, reports, announcements and an `.ics` calendar export.
 
 ## Environment variables
 
-See `server/.env.example`. MongoDB should run as a replica set for multi document transactions. File uploads require configured Cloudinary credentials; uploaded content is private. SMTP is required for password reset email and outbound project email. The reminder job runs daily using `REMINDER_TIMEZONE`.
+See `server/.env.example`. MongoDB should run as a replica set for multi document transactions. File uploads require configured Cloudinary credentials; uploaded content is private. SMTP is required for password reset email and outbound project email. The reminder job runs daily using `REMINDER_TIMEZONE`. Set `OPENAI_API_KEY` and `OPENAI_MODEL` to enable the AI assistant; set `GITHUB_TOKEN` optionally to raise the public GitHub API rate limit.
 
 ## Deployment checklist
 

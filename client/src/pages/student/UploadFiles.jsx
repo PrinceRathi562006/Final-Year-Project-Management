@@ -285,7 +285,7 @@ export default function UploadFiles() {
                     </section>
                   ))}
                 </div>
-                <small className="upload-file-guidance">Up to {MAX_FILES} files total · 5 MB per file</small>
+                <small className="upload-file-guidance">Up to {MAX_FILES} files per upload · 5 MB per file</small>
 
                 {selectedFiles.length > 0 && <div className="upload-queue"><div className="upload-queue__heading"><span>Ready to Upload</span><b>{selectedFiles.length}/{MAX_FILES}</b></div>{selectedFiles.map((entry) => {
                   const { file, category } = entry;

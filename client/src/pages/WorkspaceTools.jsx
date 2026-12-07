@@ -362,7 +362,7 @@ const WorkspaceTools = ({ userRole }) => {
                   Supervisor: {project.supervisor?.name || "Unassigned"} ·
                   Updated {new Date(project.updatedAt).toLocaleDateString()}
                 </p>
-                {activeTaskProject === project._id && <ProjectTaskBoard project={project} initialTasks={data?.tasks || []} milestones={data?.milestones || []} onRefresh={() => load(query)} />}
+                {activeTaskProject === project._id && <ProjectTaskBoard project={project} initialTasks={data?.tasks || []} milestones={data?.milestones || []} initialWorkspace={data || {}} canEditGithub={userRole === "Student" || userRole === "Admin"} onRefresh={(updated) => setDetails((current) => ({ ...current, [project._id]: updated }))} />}
                 {data && (
                   <div className="grid gap-4 pt-4 mt-4 border-t md:grid-cols-2">
                     <div>

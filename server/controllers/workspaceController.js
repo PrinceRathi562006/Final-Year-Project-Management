@@ -24,6 +24,20 @@ const taskAccess = (project, taskId) => {
   return task;
 };
 
+const safeProjectPopulates = [
+  { path: "activity.actor", select: "name role" },
+  { path: "contributions.student", select: "name rollNo" },
+  { path: "rubricScores.assessedBy", select: "name role" },
+  { path: "peerReviews.reviewer", select: "name rollNo" },
+  { path: "peerReviews.reviewee", select: "name rollNo" },
+  { path: "tasks.assignee", select: "name role" },
+  { path: "tasks.createdBy", select: "name role" },
+  { path: "tasks.comments.author", select: "name role" },
+  { path: "tasks.subtasks.createdBy", select: "name role" },
+  { path: "tasks.timeEntries.user", select: "name role" },
+  { path: "chatMessages.author", select: "name role" },
+];
+
 const createTask = asyncHandler(async (req, res) => {
   const project = await projectAccess(req, req.params.projectId, true);
   const title = String(req.body.title || "").trim();
@@ -43,7 +57,7 @@ const createTask = asyncHandler(async (req, res) => {
   project.tasks.push(task);
   project.activity.push({ actor: req.user._id, action: "Task created", details: title });
   await project.save();
-  await project.populate(["tasks.assignee", "tasks.createdBy", "tasks.subtasks.createdBy"]);
+  await project.populate([{ path: "tasks.assignee", select: "name role" }, { path: "tasks.createdBy", select: "name role" }, { path: "tasks.subtasks.createdBy", select: "name role" }]);
   if (assignee && assignee !== String(req.user._id)) {
     const Notification = require("../models/notification");
     Notification.create({ user: assignee, type: "system", priority: priority === "urgent" ? "high" : "medium", message: `You were assigned: ${title}`, link: "/student/workspace" }).catch((error) => console.error("Task assignment notification failed:", error.message));
@@ -105,6 +119,10 @@ const updateTask = asyncHandler(async (req, res) => {
     if (requestedDependencies.some((dependencyId) => reachesTask(dependencyId))) throw new ErrorHandler("Task dependencies cannot contain a cycle", 400);
     task.dependsOn = requestedDependencies;
   }
+  if (req.body.attachments !== undefined) {
+    if (!Array.isArray(req.body.attachments) || req.body.attachments.length > 5 || req.body.attachments.some((id) => !mongoose.isValidObjectId(id) || !project.files.id(id))) throw new ErrorHandler("Choose up to 5 files attached to this project", 400);
+    task.attachments = [...new Set(req.body.attachments.map(String))];
+  }
   if (task.status === "done" && project.tasks.some((item) => task.dependsOn.map(String).includes(String(item._id)) && item.status !== "done")) throw new ErrorHandler("Complete this task's dependencies first", 409);
   project.activity.push({ actor: req.user._id, action: "Task updated", details: task.title });
   if (task.status === "done" && !wasDone && task.recurring !== "none") {
@@ -121,7 +139,7 @@ const updateTask = asyncHandler(async (req, res) => {
     project.activity.push({ actor: req.user._id, action: "Recurring task scheduled", details: `${task.title} · ${nextDate.toLocaleDateString()}` });
   }
   await project.save();
-  await project.populate(["tasks.assignee", "tasks.createdBy", "tasks.comments.author", "tasks.subtasks.createdBy"]);
+  await project.populate([{ path: "tasks.assignee", select: "name role" }, { path: "tasks.createdBy", select: "name role" }, { path: "tasks.comments.author", select: "name role" }, { path: "tasks.subtasks.createdBy", select: "name role" }]);
   res.json({ success: true, data: { task: project.tasks.id(task._id) } });
 });
 
@@ -302,14 +320,121 @@ const peerReview = asyncHandler(async (req, res) => {
 
 const projectWorkspace = asyncHandler(async (req, res) => {
   const project = await projectAccess(req, req.params.projectId);
-  await project.populate(["activity.actor", "contributions.student", "rubricScores.assessedBy", "peerReviews.reviewer", "peerReviews.reviewee", "tasks.assignee", "tasks.createdBy", "tasks.comments.author", "tasks.subtasks.createdBy", "tasks.timeEntries.user"]);
+  await project.populate(safeProjectPopulates);
   const peerReviews = req.user.role === "Student"
     ? project.peerReviews.filter((review) => String(review.reviewer?._id || review.reviewer) === String(req.user._id))
     : project.peerReviews;
   const activity = req.user.role === "Student"
     ? project.activity.map((entry) => entry.action === "Peer review submitted" ? { ...entry.toObject(), actor: null } : entry)
     : project.activity;
-  res.json({ success: true, data: { milestones: project.milestones, activity, contributions: project.contributions, rubricScores: project.rubricScores, peerReviews, tasks: project.tasks } });
+  res.json({ success: true, data: { milestones: project.milestones, activity, contributions: project.contributions, rubricScores: project.rubricScores, peerReviews, tasks: project.tasks, chatMessages: project.chatMessages.slice(-100), files: project.files.map((file) => ({ _id: file._id, originalName: file.originalName, category: file.category, uploadedAt: file.uploadedAt })), githubRepoUrl: project.githubRepoUrl || "" } });
+});
+
+const sendChatMessage = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  const body = String(req.body.body || "").trim();
+  const attachmentIds = Array.isArray(req.body.attachments) ? [...new Set(req.body.attachments.map(String))] : [];
+  if (!body || body.length > 1500) throw new ErrorHandler("Message must be 1 to 1500 characters", 400);
+  if (attachmentIds.length > 5 || attachmentIds.some((id) => !mongoose.isValidObjectId(id) || !project.files.id(id))) throw new ErrorHandler("Choose up to 5 files attached to this project", 400);
+  project.chatMessages.push({ author: req.user._id, body, attachments: attachmentIds });
+  if (project.chatMessages.length > 500) project.chatMessages.splice(0, project.chatMessages.length - 500);
+  project.activity.push({ actor: req.user._id, action: "Team message", details: body.slice(0, 120) });
+  await project.save();
+  const message = project.chatMessages[project.chatMessages.length - 1];
+  await project.populate({ path: "chatMessages.author", select: "name role" });
+  const populatedMessage = project.chatMessages.id(message._id);
+  const names = [...new Set([...body.matchAll(/@([\w.-]+)/g)].map((match) => match[1].toLowerCase()))];
+  if (names.length) {
+    const memberIds = [...new Set([String(project.student), ...(project.teamMembers || []).map(String)])];
+    const members = await User.find({ _id: { $in: memberIds } }).select("name email").lean();
+    const mentioned = members.filter((member) => names.includes(member.name.split(/\s+/)[0].toLowerCase()) || names.includes(member.email.split("@")[0].toLowerCase())).filter((member) => String(member._id) !== String(req.user._id));
+    if (mentioned.length) {
+      const Notification = require("../models/notification");
+      await Notification.insertMany(mentioned.map((member) => ({ user: member._id, type: "system", priority: "medium", message: `${req.user.name} mentioned you in the project chat`, link: "/student/workspace" }))).catch((error) => console.error("Project chat mention notification failed:", error.message));
+    }
+  }
+  res.status(201).json({ success: true, data: { message: populatedMessage } });
+});
+const listChatMessages = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId);
+  await project.populate({ path: "chatMessages.author", select: "name role" });
+  res.json({ success: true, data: { messages: project.chatMessages.slice(-100), files: project.files.map((file) => ({ _id: file._id, originalName: file.originalName, category: file.category })) } });
+});
+
+const parsePublicGithubRepo = (value) => {
+  let parsed;
+  try { parsed = new URL(String(value || "")); } catch { throw new ErrorHandler("Enter a valid public GitHub repository URL", 400); }
+  const parts = parsed.pathname.replace(/\.git\/?$/i, "").split("/").filter(Boolean);
+  if (parsed.protocol !== "https:" || parsed.hostname.toLowerCase() !== "github.com" || parts.length !== 2 || parsed.search || parsed.hash || parts.some((part) => !/^[A-Za-z0-9_.-]+$/.test(part))) throw new ErrorHandler("Use a public repository URL like https://github.com/owner/repository", 400);
+  return { owner: parts[0], repo: parts[1], url: `https://github.com/${parts[0]}/${parts[1]}` };
+};
+const githubCache = new Map();
+const getGithubProject = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId);
+  if (!project.githubRepoUrl) throw new ErrorHandler("Add a GitHub repository link to this project first", 404);
+  const parsed = parsePublicGithubRepo(project.githubRepoUrl);
+  const page = Number(req.query.page || 1);
+  if (!Number.isInteger(page) || page < 1 || page > 1000) throw new ErrorHandler("Choose a valid GitHub commit page", 400);
+  const cached = githubCache.get(parsed.url);
+  if (cached && cached.expires > Date.now()) {
+    if (page === 1) return res.json({ success: true, data: cached.data });
+    const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ProjectHub" };
+    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const response = await fetch(`https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/commits?per_page=100&page=${page}`, { headers, signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw new ErrorHandler(response.status === 403 ? "GitHub API rate limit reached; try again later" : "Could not load GitHub commits", response.status === 403 ? 429 : 502);
+    const commits = await response.json();
+    return res.json({ success: true, data: { commits: commits.map((commit) => ({ sha: commit.sha, message: commit.commit.message.split("\n")[0], author: commit.author?.login || commit.commit.author?.name || "Unknown", date: commit.commit.author?.date, url: commit.html_url })), hasMoreCommits: commits.length === 100 } });
+  }
+  const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ProjectHub" };
+  if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const api = `https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}`;
+  const fetchJson = async (url) => {
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw new ErrorHandler(response.status === 404 ? "Public GitHub repository not found" : response.status === 403 ? "GitHub API rate limit reached; try again later" : "Could not load GitHub repository data", response.status === 404 ? 404 : response.status === 403 ? 429 : 502);
+    return response.json();
+  };
+  const repo = await fetchJson(api);
+  if (repo.private) throw new ErrorHandler("Only public GitHub repositories can be linked", 400);
+  const [commits, tree] = await Promise.all([fetchJson(`${api}/commits?per_page=100`), fetchJson(`${api}/git/trees/${encodeURIComponent(repo.default_branch)}?recursive=1`)]);
+  const data = { repository: { name: repo.full_name, description: repo.description, defaultBranch: repo.default_branch, stars: repo.stargazers_count, url: repo.html_url }, commits: commits.map((commit) => ({ sha: commit.sha, message: commit.commit.message.split("\n")[0], author: commit.author?.login || commit.commit.author?.name || "Unknown", date: commit.commit.author?.date, url: commit.html_url })), hasMoreCommits: commits.length === 100, files: (tree.tree || []).filter((entry) => entry.type === "blob").map((entry) => ({ path: entry.path, size: entry.size || 0, url: `${repo.html_url}/blob/${encodeURIComponent(repo.default_branch)}/${entry.path.split("/").map(encodeURIComponent).join("/")}` })), truncated: Boolean(tree.truncated) };
+  if (githubCache.size >= 100) githubCache.delete(githubCache.keys().next().value);
+  githubCache.set(parsed.url, { data, expires: Date.now() + 5 * 60 * 1000 });
+  if (page > 1) {
+    const olderCommits = await fetchJson(`${api}/commits?per_page=100&page=${page}`);
+    return res.json({ success: true, data: { commits: olderCommits.map((commit) => ({ sha: commit.sha, message: commit.commit.message.split("\n")[0], author: commit.author?.login || commit.commit.author?.name || "Unknown", date: commit.commit.author?.date, url: commit.html_url })), hasMoreCommits: olderCommits.length === 100 } });
+  }
+  res.json({ success: true, data });
+});
+const setGithubProject = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId, true);
+  if (req.user.role !== "Student" && req.user.role !== "Admin") throw new ErrorHandler("Only project students can change this repository link", 403);
+  const parsed = parsePublicGithubRepo(req.body.url);
+  project.githubRepoUrl = parsed.url;
+  project.activity.push({ actor: req.user._id, action: "GitHub repository linked", details: parsed.url });
+  await project.save();
+  githubCache.delete(parsed.url);
+  res.json({ success: true, data: { githubRepoUrl: project.githubRepoUrl } });
+});
+
+const projectAssistant = asyncHandler(async (req, res) => {
+  const project = await projectAccess(req, req.params.projectId);
+  if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) throw new ErrorHandler("AI assistant is not configured. Set OPENAI_API_KEY and OPENAI_MODEL on the server.", 503);
+  const action = String(req.body.action || "summarize");
+  if (!["plan", "breakdown", "summarize", "overdue", "priorities"].includes(action)) throw new ErrorHandler("Choose a valid assistant action", 400);
+  const goal = String(req.body.goal || "").trim().slice(0, 1200);
+  const today = new Date().toISOString().slice(0, 10);
+  const taskContext = project.tasks.map((task) => ({ title: task.title, status: task.status, priority: task.priority, dueDate: task.dueDate, assignee: task.assignee })).slice(0, 150);
+  const instructions = "You are a project planning assistant. Use only supplied project data, clearly mark estimates, and do not claim actions were performed. Return JSON with summary (string), tasks (array of {title, description, priority, dueDate}), and suggestions (array of strings). Use priority low, medium, high, or urgent. Use ISO YYYY-MM-DD dates or an empty string. For summarize/overdue/priorities actions, only suggest new tasks when appropriate.";
+  const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000), body: JSON.stringify({ model: process.env.OPENAI_MODEL, instructions, input: JSON.stringify({ action, today, goal, project: { title: project.title, description: project.description, deadline: project.deadline }, tasks: taskContext }), max_output_tokens: 1800, text: { format: { type: "json_schema", name: "project_assistant", strict: true, schema: { type: "object", properties: { summary: { type: "string" }, tasks: { type: "array", items: { type: "object", properties: { title: { type: "string" }, description: { type: "string" }, priority: { type: "string", enum: ["low", "medium", "high", "urgent"] }, dueDate: { type: "string" } }, required: ["title", "description", "priority", "dueDate"], additionalProperties: false } }, suggestions: { type: "array", items: { type: "string" } } }, required: ["summary", "tasks", "suggestions"], additionalProperties: false } } } }) });
+  const result = await response.json();
+  if (!response.ok) throw new ErrorHandler(result.error?.message || "AI assistant request failed", response.status === 429 ? 429 : 502);
+  const outputText = result.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text;
+  if (!outputText) throw new ErrorHandler("AI returned no usable project advice", 502);
+  let advice;
+  try { advice = JSON.parse(outputText); } catch { throw new ErrorHandler("AI returned an invalid response; try again", 502); }
+  advice.tasks = (advice.tasks || []).slice(0, 25).map((task) => ({ title: String(task.title || "").slice(0, 160), description: String(task.description || "").slice(0, 2000), priority: ["low", "medium", "high", "urgent"].includes(task.priority) ? task.priority : "medium", dueDate: /^\d{4}-\d{2}-\d{2}$/.test(task.dueDate || "") ? task.dueDate : "" })).filter((task) => task.title);
+  advice.suggestions = (advice.suggestions || []).slice(0, 12).map((item) => String(item).slice(0, 500));
+  res.json({ success: true, data: advice });
 });
 
 const archive = asyncHandler(async (req, res) => {
@@ -409,4 +534,4 @@ const createAnnouncement = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { announcement } });
 });
 
-module.exports = { addMilestone, updateMilestone, contribute, setContributionApproval, setRubric, peerReview, projectWorkspace, createTask, updateTask, addTaskComment, addTaskSubtask, updateTaskSubtask, addTaskTime, deleteTask, archive, reports, calendar, calendarEvents, listAnnouncements, getPreferences, updatePreferences, createAnnouncement };
+module.exports = { addMilestone, updateMilestone, contribute, setContributionApproval, setRubric, peerReview, projectWorkspace, createTask, updateTask, addTaskComment, addTaskSubtask, updateTaskSubtask, addTaskTime, deleteTask, archive, reports, calendar, calendarEvents, listAnnouncements, getPreferences, updatePreferences, createAnnouncement, sendChatMessage, listChatMessages, getGithubProject, setGithubProject, projectAssistant };

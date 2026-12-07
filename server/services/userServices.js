@@ -30,10 +30,15 @@ const deleteUser = async (id) => {
         error.statusCode = 404;
         throw error;
       }
-      if (user.role === "Admin" && await User.countDocuments({ role: "Admin" }).session(session) <= 1) {
-        const error = new Error("The last administrator account cannot be deleted");
-        error.statusCode = 403;
-        throw error;
+      if (user.role === "Admin") {
+        // Write a shared set of admin documents inside the transaction so concurrent
+        // admin deletions conflict instead of both passing a stale count check.
+        await User.updateMany({ role: "Admin" }, { $inc: { adminRosterVersion: 1 } }, { session });
+        if (await User.countDocuments({ role: "Admin" }).session(session) <= 1) {
+          const error = new Error("The last administrator account cannot be deleted");
+          error.statusCode = 403;
+          throw error;
+        }
       }
 
       if (user.role === "Teacher") {

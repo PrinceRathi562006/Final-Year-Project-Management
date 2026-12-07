@@ -33,6 +33,7 @@ const userSchema = new mongoose.Schema({
     resetPasswordExpires: Date,
     passwordChangedAt: Date,
     tokenVersion: { type: Number, default: 0 },
+    adminRosterVersion: { type: Number, default: 0, select: false },
 
     department: {
         type: String,
