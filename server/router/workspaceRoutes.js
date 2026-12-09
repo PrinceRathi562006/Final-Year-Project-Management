@@ -1,10 +1,10 @@
 const express = require("express");
 const { isAuthenticated, isAuthorized } = require("../middlewares/authMiddleware");
 const controller = require("../controllers/workspaceController");
-const { rateLimit } = require("express-rate-limit");
+const { rateLimit, ipKeyGenerator } = require("express-rate-limit");
 const router = express.Router();
 router.use(isAuthenticated);
-const assistantLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 30, keyGenerator: (req) => String(req.user?._id || req.ip), standardHeaders: "draft-8", legacyHeaders: false, message: { success: false, message: "AI assistant limit reached. Try again later." } });
+const assistantLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 30, keyGenerator: (req) => req.user?._id ? String(req.user._id) : ipKeyGenerator(req.ip), standardHeaders: "draft-8", legacyHeaders: false, message: { success: false, message: "AI assistant limit reached. Try again later." } });
 router.get("/archive", controller.archive);
 router.get("/calendar", controller.calendarEvents);
 router.get("/calendar.ics", controller.calendar);

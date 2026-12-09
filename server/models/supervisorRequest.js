@@ -31,7 +31,6 @@ const supervisorRequestSchema = new mongoose.Schema(
 
 // NOTE: Indexing for better query performance
 
-supervisorRequestSchema.index({ student: 1 });
 supervisorRequestSchema.index({ supervisor: 1 });
 supervisorRequestSchema.index({ status: 1 });
 supervisorRequestSchema.index(

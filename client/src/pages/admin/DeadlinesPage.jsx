@@ -4,6 +4,7 @@ import { useOutletContext } from "react-router-dom";
 import { AlertCircle, CalendarDays, Check, ChevronDown, Clock3, LoaderCircle, Pencil, Plus, Trash2, X } from "lucide-react";
 import { createDeadline, deleteDeadline, getDeadlines, updateDeadline } from "../../store/slices/deadlineSlice";
 import { getAllProjects } from "../../store/slices/projectSlice";
+import WorkspaceDialog from "../../components/WorkspaceDialog";
 import "./AdminRecords.css";
 
 const dateInput = (value) => {
@@ -31,6 +32,7 @@ const DeadlinesPage = () => {
   const [editing, setEditing] = useState(null);
   const [formError, setFormError] = useState("");
   const [filter, setFilter] = useState("all");
+  const [confirmingDelete, setConfirmingDelete] = useState(null);
 
   useEffect(() => { dispatch(getDeadlines()); dispatch(getAllProjects()); }, [dispatch]);
   const upcomingCount = useMemo(() => deadlines.filter((item) => new Date(item.dueDate) >= new Date()).length, [deadlines]);
@@ -55,8 +57,14 @@ const DeadlinesPage = () => {
     } catch (saveError) { setFormError(typeof saveError === "string" ? saveError : "Could not save this deadline. Please try again."); }
   };
   const remove = async (deadline) => {
-    if (!window.confirm(`Delete “${deadline.name}”? This cannot be undone.`)) return;
-    try { await dispatch(deleteDeadline(deadline._id)).unwrap(); } catch { /* The thunk displays the server error. */ }
+    setConfirmingDelete(deadline);
+  };
+  const confirmRemove = async () => {
+    if (!confirmingDelete) return;
+    try {
+      await dispatch(deleteDeadline(confirmingDelete._id)).unwrap();
+      setConfirmingDelete(null);
+    } catch { /* The thunk displays the server error. */ }
   };
 
   return (
@@ -75,6 +83,7 @@ const DeadlinesPage = () => {
           <aside className="ar-deadline-form-wrap"><form className="ar-deadline-form" onSubmit={save}><span className="ar-kicker">{editing ? "EDIT THE SCHEDULE" : "ADD TO THE CALENDAR"}</span><h2>{editing ? "Revise milestone" : "New milestone"}</h2><p>Dates are shown to students and faculty in their project workspace.</p><label className="ar-field"><span>Milestone title</span><input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} maxLength={100} placeholder="e.g. Final presentation" required /></label><label className="ar-field"><span>Due date and time</span><input type="datetime-local" value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} required /></label><label className="ar-field"><span>Project</span><span className="ar-select ar-select--full"><select value={form.projectId} onChange={(event) => setForm({ ...form, projectId: event.target.value })}><option value="">All projects</option>{projects.map((project) => <option value={project._id} key={project._id}>{project.title || "Untitled project"}</option>)}</select><ChevronDown size={15} /></span></label>{formError && <div className="ar-form-error" role="alert"><AlertCircle size={15} />{formError}</div>}<div className="ar-form-actions"><button className="ar-button ar-button--good" type="submit" disabled={saving}>{saving ? <LoaderCircle size={15} className="ar-spin" /> : editing ? <Check size={15} /> : <Plus size={15} />}{editing ? "Save changes" : "Add milestone"}</button>{editing && <button className="ar-button ar-button--quiet" type="button" onClick={reset}><X size={15} /> Cancel</button>}</div></form><div className="ar-calendar-note"><CalendarDays size={18} /><div><strong>One shared schedule</strong><span>Project linked dates help teams stay aligned. Leave project set to all projects for general milestones.</span></div></div></aside>
         </div>
         <footer className="ar-footer"><span>ACADEMIC CALENDAR</span><i /><span>PROJECT OFFICE</span><span>PLAN AHEAD</span></footer>
+        <WorkspaceDialog open={Boolean(confirmingDelete)} eyebrow="ACADEMIC CALENDAR" title="Delete this milestone?" description={`“${confirmingDelete?.name || "This milestone"}” will be permanently removed from the shared schedule.`} submitLabel="Delete milestone" destructive busy={deletingId === confirmingDelete?._id} onCancel={() => { if (deletingId !== confirmingDelete?._id) setConfirmingDelete(null); }} onSubmit={confirmRemove} />
       </div>
     </main>
   );

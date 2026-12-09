@@ -369,6 +369,14 @@ const parsePublicGithubRepo = (value) => {
   return { owner: parts[0], repo: parts[1], url: `https://github.com/${parts[0]}/${parts[1]}` };
 };
 const githubCache = new Map();
+const mapGithubCommits = (commits) => commits.map((commit) => ({
+  sha: commit.sha,
+  message: commit.commit.message.split("\n")[0] || "(no commit message)",
+  author: commit.author?.login || commit.commit.author?.name || "Unknown",
+  date: commit.commit.committer?.date || commit.commit.author?.date,
+  url: commit.html_url,
+})).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+
 const getGithubProject = asyncHandler(async (req, res) => {
   const project = await projectAccess(req, req.params.projectId);
   if (!project.githubRepoUrl) throw new ErrorHandler("Add a GitHub repository link to this project first", 404);
@@ -383,7 +391,7 @@ const getGithubProject = asyncHandler(async (req, res) => {
     const response = await fetch(`https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/commits?per_page=100&page=${page}`, { headers, signal: AbortSignal.timeout(12000) });
     if (!response.ok) throw new ErrorHandler(response.status === 403 ? "GitHub API rate limit reached; try again later" : "Could not load GitHub commits", response.status === 403 ? 429 : 502);
     const commits = await response.json();
-    return res.json({ success: true, data: { commits: commits.map((commit) => ({ sha: commit.sha, message: commit.commit.message.split("\n")[0], author: commit.author?.login || commit.commit.author?.name || "Unknown", date: commit.commit.author?.date, url: commit.html_url })), hasMoreCommits: commits.length === 100 } });
+    return res.json({ success: true, data: { commits: mapGithubCommits(commits), hasMoreCommits: commits.length === 100 } });
   }
   const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ProjectHub" };
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
@@ -396,12 +404,12 @@ const getGithubProject = asyncHandler(async (req, res) => {
   const repo = await fetchJson(api);
   if (repo.private) throw new ErrorHandler("Only public GitHub repositories can be linked", 400);
   const [commits, tree] = await Promise.all([fetchJson(`${api}/commits?per_page=100`), fetchJson(`${api}/git/trees/${encodeURIComponent(repo.default_branch)}?recursive=1`)]);
-  const data = { repository: { name: repo.full_name, description: repo.description, defaultBranch: repo.default_branch, stars: repo.stargazers_count, url: repo.html_url }, commits: commits.map((commit) => ({ sha: commit.sha, message: commit.commit.message.split("\n")[0], author: commit.author?.login || commit.commit.author?.name || "Unknown", date: commit.commit.author?.date, url: commit.html_url })), hasMoreCommits: commits.length === 100, files: (tree.tree || []).filter((entry) => entry.type === "blob").map((entry) => ({ path: entry.path, size: entry.size || 0, url: `${repo.html_url}/blob/${encodeURIComponent(repo.default_branch)}/${entry.path.split("/").map(encodeURIComponent).join("/")}` })), truncated: Boolean(tree.truncated) };
+  const data = { repository: { name: repo.full_name, description: repo.description, defaultBranch: repo.default_branch, stars: repo.stargazers_count, url: repo.html_url }, commits: mapGithubCommits(commits), hasMoreCommits: commits.length === 100, files: (tree.tree || []).filter((entry) => entry.type === "blob").map((entry) => ({ path: entry.path, size: entry.size || 0, url: `${repo.html_url}/blob/${encodeURIComponent(repo.default_branch)}/${entry.path.split("/").map(encodeURIComponent).join("/")}` })), truncated: Boolean(tree.truncated) };
   if (githubCache.size >= 100) githubCache.delete(githubCache.keys().next().value);
   githubCache.set(parsed.url, { data, expires: Date.now() + 5 * 60 * 1000 });
   if (page > 1) {
     const olderCommits = await fetchJson(`${api}/commits?per_page=100&page=${page}`);
-    return res.json({ success: true, data: { commits: olderCommits.map((commit) => ({ sha: commit.sha, message: commit.commit.message.split("\n")[0], author: commit.author?.login || commit.commit.author?.name || "Unknown", date: commit.commit.author?.date, url: commit.html_url })), hasMoreCommits: olderCommits.length === 100 } });
+    return res.json({ success: true, data: { commits: mapGithubCommits(olderCommits), hasMoreCommits: olderCommits.length === 100 } });
   }
   res.json({ success: true, data });
 });
@@ -436,6 +444,34 @@ const projectAssistant = asyncHandler(async (req, res) => {
   advice.suggestions = (advice.suggestions || []).slice(0, 12).map((item) => String(item).slice(0, 500));
   res.json({ success: true, data: advice });
 });
+
+const helpAssistant = asyncHandler(async (req, res) => {
+  const question = String(req.body.question || "").trim().slice(0, 1200);
+  if (!question) throw new ErrorHandler("Enter a question for the assistant", 400);
+  if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) return res.json({ success: true, data: { answer: fallbackHelpAnswer(question), source: "help" } });
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(12000), body: JSON.stringify({ model: process.env.OPENAI_MODEL, instructions: `You are ProjectHub's concise in-app guide. The current signed-in user is a ${req.user.role}. Help with the project management app, final-year project planning, and common academic project questions. Explain the relevant app section by its visible name. Do not claim to see private records or perform actions. Plain text, practical, warm, under 140 words.`, input: question, max_output_tokens: 300 }) });
+    const result = await response.json();
+    const answer = response.ok ? result.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text?.trim() : "";
+    return res.json({ success: true, data: { answer: answer || fallbackHelpAnswer(question), source: answer ? "ai" : "help" } });
+  } catch {
+    return res.json({ success: true, data: { answer: fallbackHelpAnswer(question), source: "help" } });
+  }
+});
+
+function fallbackHelpAnswer(question) {
+  const q = question.toLowerCase();
+  if (/proposal|submit|topic|idea/.test(q)) return "To submit a project idea, open Proposal from the sidebar or workspace navigation. Add a clear title, problem statement, goals, and a short approach, then submit it for review. You can update it later if your supervisor requests changes.";
+  if (/upload|file|document|report/.test(q)) return "Open Upload (or Project files for faculty) to add project documents. Choose the file category, select your files, and upload. If an upload fails, check the file size and connection, then retry.";
+  if (/supervisor|mentor|assign/.test(q)) return "Students can browse Supervisors to see faculty profiles and send a request. Admins manage mentor assignments in Mentor matches. Check Notifications or Requests for updates.";
+  if (/deadline|milestone|due date|calendar/.test(q)) return "Use Milestones in the admin workspace to manage project deadlines. In your project workspace, add due dates to tasks and milestones to see them on the timeline.";
+  if (/task|plan|progress|project workspace|board/.test(q)) return "Open Project workspace to organize tasks on the board, assign owners, set priorities and due dates, add subtasks, and track milestones. Drag a task between columns to update its status.";
+  if (/meeting|supervision/.test(q)) return "Open Meetings to request or review supervisor meetings. Include a clear agenda and choose a few suitable times; check Notifications for updates.";
+  if (/feedback|review|grade/.test(q)) return "Students can find supervisor comments in Feedback. Faculty can open a student's project or file to review submitted work and share feedback.";
+  if (/group|team|invite/.test(q)) return "Open Groups to create or join a project team and manage invitations. Your available actions depend on your role and the group settings.";
+  if (/profile|password|account|email/.test(q)) return "Open Profile to review your account details. Use the sign-out button in the workspace header when you're done. If you cannot sign in, choose Forgot password on the login page.";
+  return "I couldn't reach the AI service just now, but I can still help with proposals, supervisors, uploads, project tasks, meetings, groups, deadlines, and feedback. Tell me which part you're working on, or choose a common question below.";
+}
 
 const archive = asyncHandler(async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
@@ -534,4 +570,4 @@ const createAnnouncement = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: { announcement } });
 });
 
-module.exports = { addMilestone, updateMilestone, contribute, setContributionApproval, setRubric, peerReview, projectWorkspace, createTask, updateTask, addTaskComment, addTaskSubtask, updateTaskSubtask, addTaskTime, deleteTask, archive, reports, calendar, calendarEvents, listAnnouncements, getPreferences, updatePreferences, createAnnouncement, sendChatMessage, listChatMessages, getGithubProject, setGithubProject, projectAssistant };
+module.exports = { addMilestone, updateMilestone, contribute, setContributionApproval, setRubric, peerReview, projectWorkspace, createTask, updateTask, addTaskComment, addTaskSubtask, updateTaskSubtask, addTaskTime, deleteTask, archive, reports, calendar, calendarEvents, listAnnouncements, getPreferences, updatePreferences, createAnnouncement, sendChatMessage, listChatMessages, getGithubProject, setGithubProject, projectAssistant, helpAssistant };

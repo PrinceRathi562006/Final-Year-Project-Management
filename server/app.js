@@ -19,7 +19,6 @@ app.use(helmet());
 const allowedOrigins = new Set([
     "http://localhost:5173",
     ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL.replace(/\/$/, "")] : []),
-    ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL.replace(/\/$/, "")] : []),
 ]);
 
 app.use((req, res, next) => {

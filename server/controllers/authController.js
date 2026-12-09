@@ -153,11 +153,7 @@ const changePassword = asyncHandler(async (req, res, next) => {
     user.passwordChangedAt = new Date();
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
-    const safeUser = user.toObject();
-    delete safeUser.password;
-    delete safeUser.resetPasswordToken;
-    delete safeUser.resetPasswordExpires;
-    res.status(200).json({ success: true, user: safeUser, message: "Password changed successfully" });
+    generateToken(user, 200, "Password changed successfully", res, req);
 });
 
 const deleteUser = asyncHandler(async (req, res, next) => {

@@ -18,6 +18,7 @@ const adminNavigation = [
   { to: "/admin/projects", label: "Project atlas" },
   { to: "/admin/groups", label: "Groups" },
   { to: "/admin/group-categories", label: "Group categories" },
+  { to: "/admin/workspace", label: "Project workspace" },
   { to: "/admin/assign-supervisor", label: "Mentor matches" },
   { to: "/admin/deadlines", label: "Milestones" },
 ];
@@ -32,12 +33,14 @@ const studentNavigation = [
   { to: "/student/profile", label: "Profile" },
   { to: "/student/meetings", label: "Meetings" },
   { to: "/student/groups", label: "Groups" },
+  { to: "/student/workspace", label: "Project workspace" },
 ];
 
 const teacherNavigation = [
   { to: "/teacher", label: "Home", end: true },
   { to: "/teacher/requests", label: "Requests" },
   { to: "/teacher/students", label: "Students" },
+  { to: "/teacher/workspace", label: "Project workspace" },
   { to: "/teacher/files", label: "Project files" },
   { to: "/teacher/meetings", label: "Meetings" },
   { to: "/teacher/groups", label: "Groups" },
@@ -49,9 +52,9 @@ const DashboardLayout = ({ userRole }) => {
   const [theme, setTheme] = useState(() => window.localStorage.getItem("manage-students-theme") === "light" ? "light" : "dark");
   const location = useLocation();
   const isAdminLanding = userRole === "Admin" && location.pathname === "/admin";
-  const isAdminWorkspace = userRole === "Admin" && /^\/admin\/(students|teachers|assign-supervisor|projects|deadlines|groups|group-categories)\/?$/.test(location.pathname);
-  const isStudentWorkspace = userRole === "Student" && /^\/student(?:\/(submit-proposal|upload-files|supervisor|feedback|notifications|profile|meetings|groups))?\/?$/.test(location.pathname);
-  const isTeacherWorkspace = userRole === "Teacher" && /^\/teacher(?:\/(requests|students|files|meetings|groups|group-categories))?\/?$/.test(location.pathname);
+  const isAdminWorkspace = userRole === "Admin" && /^\/admin\/(students|teachers|assign-supervisor|projects|deadlines|groups|group-categories|workspace)\/?$/.test(location.pathname);
+  const isStudentWorkspace = userRole === "Student" && /^\/student(?:\/(submit-proposal|upload-files|supervisor|feedback|notifications|profile|meetings|groups|workspace))?\/?$/.test(location.pathname);
+  const isTeacherWorkspace = userRole === "Teacher" && /^\/teacher(?:\/(requests|students|files|meetings|groups|group-categories|workspace))?\/?$/.test(location.pathname);
   const useAdminFrame = isAdminLanding || isAdminWorkspace || isStudentWorkspace || isTeacherWorkspace;
   const { authUser } = useSelector((state) => state.auth);
   const unreadCount = useSelector((state) => state.notification?.unreadCount || 0);

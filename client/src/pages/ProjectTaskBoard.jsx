@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { axiosInstance } from "../lib/axios";
 import "./ProjectTaskBoard.css";
 import { AssistantPanel, ChatPanel, GithubPanel } from "./ProjectWorkspaceExtras";
+import WorkspaceDialog from "../components/WorkspaceDialog";
 
 const columns = [
   ["todo", "To do"],
@@ -26,7 +27,7 @@ function ProjectTimeline({ project, tasks, milestones }) {
   return <div className="ptb__timeline">{items.map((item) => {
     const left = Math.max(0, ((new Date(item.start).getTime() - min) / duration) * 100);
     const width = Math.max(2, ((new Date(item.end).getTime() - new Date(item.start).getTime()) / duration) * 100);
-    return <div className="ptb__timeline-row" key={`${item.kind}-${item.id}`}><div><small>{item.kind}</small><strong>{item.title}</strong></div><div className="ptb__track"><span className={`ptb__bar ptb__bar--${item.status}`} style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }} title={`${item.title}: ${new Date(item.start).toLocaleDateString()} – ${new Date(item.end).toLocaleDateString()}`} /></div><time>{new Date(item.end).toLocaleDateString()}</time></div>;
+    return <div className="ptb__timeline-row" key={`${item.kind}-${item.id}`}><div><small>{item.kind}</small><strong>{item.title}</strong></div><div className="ptb__track"><span className={`ptb__bar ptb__bar--${item.status}`} style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }} title={`${item.title}: ${new Date(item.start).toLocaleDateString()} â€“ ${new Date(item.end).toLocaleDateString()}`} /></div><time>{new Date(item.end).toLocaleDateString()}</time></div>;
   })}</div>;
 }
 
@@ -38,6 +39,9 @@ export default function ProjectTaskBoard({ project, initialTasks = [], milestone
   const [view, setView] = useState("board");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [taskToDelete, setTaskToDelete] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [form, setForm] = useState({ title: "", description: "", priority: "medium", dueDate: "", assignee: "", recurring: "none", subtasks: "" });
 
   useEffect(() => setTasks(initialTasks), [initialTasks]);
@@ -134,12 +138,22 @@ export default function ProjectTaskBoard({ project, initialTasks = [], milestone
   };
 
   const removeTask = async (task) => {
-    if (!window.confirm(`Delete “${task.title}”?`)) return;
+    setDeleteError("");
+    setTaskToDelete(task);
+  };
+
+  const confirmDeleteTask = async () => {
+    if (!taskToDelete) return;
+    setDeleteBusy(true);
+    setDeleteError("");
     try {
-      await axiosInstance.delete(`/workspace/projects/${project._id}/tasks/${task._id}`);
+      await axiosInstance.delete(`/workspace/projects/${project._id}/tasks/${taskToDelete._id}`);
+      setTaskToDelete(null);
       await refresh();
     } catch (requestError) {
-      setError(errorMessage(requestError, "Task could not be deleted."));
+      setDeleteError(errorMessage(requestError, "Task could not be deleted."));
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -159,14 +173,14 @@ export default function ProjectTaskBoard({ project, initialTasks = [], milestone
         <label>Repeat<select value={form.recurring} onChange={(event) => setForm({ ...form, recurring: event.target.value })}><option value="none">No recurrence</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
       </div>
       <label>Subtasks <small>One per line</small><textarea rows={2} value={form.subtasks} onChange={(event) => setForm({ ...form, subtasks: event.target.value })} placeholder={"Collect requirements\nReview with the team"} /></label>
-      <button type="submit" disabled={busy}>{busy ? "Saving…" : "Create task"}</button>
+      <button type="submit" disabled={busy}>{busy ? "Savingâ€¦" : "Create task"}</button>
     </form>}
     {view === "chat" ? <ChatPanel projectId={project._id} /> : view === "github" ? <GithubPanel projectId={project._id} initialUrl={workspaceData.githubRepoUrl} canEdit={canEditGithub} /> : view === "assistant" ? <AssistantPanel projectId={project._id} onAddTasks={addSuggestedTasks} /> : view === "timeline" ? <ProjectTimeline project={project} tasks={tasks} milestones={milestones} /> : <div className="ptb__columns">{columns.map(([status, label]) => {
       const visible = tasks.filter((task) => task.status === status);
       return <section className="ptb__column" key={status} aria-label={label} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const taskId = event.dataTransfer.getData("text/task-id"); if (taskId) patchTask(taskId, { status }); }}>
         <header><h4>{label}</h4><span>{visible.length}</span></header>
         {visible.map((task) => <article className="ptb__task" key={task._id} draggable onDragStart={(event) => event.dataTransfer.setData("text/task-id", task._id)}>
-          <div className="ptb__task-title"><strong>{task.title}</strong><button type="button" aria-label={`Delete ${task.title}`} onClick={() => removeTask(task)}>×</button></div>
+          <div className="ptb__task-title"><strong>{task.title}</strong><button type="button" aria-label={`Delete ${task.title}`} onClick={() => removeTask(task)}>Ã—</button></div>
           {task.description && <p className="ptb__description">{task.description}</p>}
           <div className="ptb__chips"><span className={`ptb__priority ptb__priority--${task.priority}`}>{task.priority}</span>{task.dueDate && <time className={new Date(task.dueDate) < new Date() && task.status !== "done" ? "is-overdue" : ""}>{new Date(task.dueDate).toLocaleDateString()}</time>}{task.recurring !== "none" && <span>? {task.recurring}</span>}</div>
           <div className="ptb__controls"><select aria-label={`Status for ${task.title}`} value={task.status} onChange={(event) => patchTask(task._id, { status: event.target.value })}>{columns.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select><select aria-label={`Assignee for ${task.title}`} value={task.assignee?._id || ""} onChange={(event) => patchTask(task._id, { assignee: event.target.value || null })}><option value="">Unassigned</option>{people.map((person) => <option key={person._id} value={person._id}>{person.name || "Project member"}</option>)}</select></div>
@@ -174,9 +188,9 @@ export default function ProjectTaskBoard({ project, initialTasks = [], milestone
           {(workspaceData.files || []).length > 0 && <label className="ptb__dependency">Task files<select multiple aria-label={`Files attached to ${task.title}`} value={(task.attachments || []).map(String)} onChange={(event) => patchTask(task._id, { attachments: [...event.target.selectedOptions].map((option) => option.value) })}>{workspaceData.files.map((file) => <option key={file._id} value={file._id}>{file.originalName}</option>)}</select></label>}
           {(task.attachments || []).length > 0 && <p className="ptb__comment">Files attached: {(task.attachments || []).map((id) => workspaceData.files?.find((file) => String(file._id) === String(id))?.originalName).filter(Boolean).join(", ")}</p>}
           {task.subtasks?.length > 0 && <ul className="ptb__subtasks">{task.subtasks.map((subtask) => <li key={subtask._id}><label><input type="checkbox" checked={subtask.completed} onChange={(event) => axiosInstance.patch(`/workspace/projects/${project._id}/tasks/${task._id}/subtasks/${subtask._id}`, { completed: event.target.checked }).then(refresh).catch((requestError) => setError(errorMessage(requestError, "Subtask could not be updated.")))} />{subtask.title}</label></li>)}</ul>}
-          <details className="ptb__details"><summary>{task.comments?.length || 0} comments · {task.subtasks?.length || 0} subtasks · {(task.timeEntries || []).reduce((sum, entry) => sum + entry.hours, 0)}h</summary>
+          <details className="ptb__details"><summary>{task.comments?.length || 0} comments Â· {task.subtasks?.length || 0} subtasks Â· {(task.timeEntries || []).reduce((sum, entry) => sum + entry.hours, 0)}h</summary>
             {task.comments?.map((comment) => <p className="ptb__comment" key={comment._id}><strong>{comment.author?.name || "Member"}</strong> {comment.body}</p>)}
-            <form className="ptb__inline-form" onSubmit={(event) => addComment(event, task._id)}><input name="body" required maxLength={1000} placeholder="Comment · @firstName to mention" /><button type="submit">Post</button></form>
+            <form className="ptb__inline-form" onSubmit={(event) => addComment(event, task._id)}><input name="body" required maxLength={1000} placeholder="Comment Â· @firstName to mention" /><button type="submit">Post</button></form>
             <form className="ptb__inline-form" onSubmit={(event) => addSubtask(event, task._id)}><input name="title" required maxLength={160} placeholder="Add a subtask" /><button type="submit">Add</button></form>
             <form className="ptb__inline-form" onSubmit={(event) => logTime(event, task._id)}><input name="hours" required type="number" min="0.1" max="24" step="0.1" placeholder="Hours" /><input name="note" maxLength={500} placeholder="Time note" /><button type="submit">Log time</button></form>
           </details>
@@ -184,5 +198,6 @@ export default function ProjectTaskBoard({ project, initialTasks = [], milestone
         {!visible.length && <p className="ptb__empty">Nothing here yet</p>}
       </section>;
     })}</div>}
+    <WorkspaceDialog open={Boolean(taskToDelete)} eyebrow={project.title} title="Delete this task?" description={`â€œ${taskToDelete?.title || "This task"}â€ and its task details will be removed from the project.`} submitLabel="Delete task" destructive busy={deleteBusy} error={deleteError} onCancel={() => { if (!deleteBusy) setTaskToDelete(null); }} onSubmit={confirmDeleteTask} />
   </section>;
 }

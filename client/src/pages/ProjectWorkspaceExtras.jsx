@@ -12,9 +12,10 @@ export function GithubPanel({ projectId, initialUrl = "", canEdit = false }) {
   const [filter, setFilter] = useState("");
   const [fileLimit, setFileLimit] = useState(200);
   const [commitPage, setCommitPage] = useState(1);
+  const [visibleCommitCount, setVisibleCommitCount] = useState(10);
   const load = useCallback(async () => {
     setBusy(true); setError("");
-    try { setData((await axiosInstance.get(`/workspace/projects/${projectId}/github`)).data.data); setCommitPage(1); setFileLimit(200); }
+    try { const next = (await axiosInstance.get(`/workspace/projects/${projectId}/github`)).data.data; setData({ ...next, commits: [...next.commits].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)) }); setCommitPage(1); setVisibleCommitCount(10); setFileLimit(200); }
     catch (requestError) { setError(messageOf(requestError, "Repository data could not be loaded.")); }
     finally { setBusy(false); }
   }, [projectId]);
@@ -25,12 +26,18 @@ export function GithubPanel({ projectId, initialUrl = "", canEdit = false }) {
     catch (requestError) { setError(messageOf(requestError, "Repository could not be linked.")); setBusy(false); }
   };
   const loadMoreCommits = async () => {
+    if (visibleCommitCount < data.commits.length) {
+      setVisibleCommitCount((count) => count + 10);
+      return;
+    }
+    if (!data.hasMoreCommits) return;
     setBusy(true); setError("");
     try {
       const nextPage = commitPage + 1;
       const older = (await axiosInstance.get(`/workspace/projects/${projectId}/github?page=${nextPage}`)).data.data;
-      setData((current) => ({ ...current, commits: [...current.commits, ...older.commits], hasMoreCommits: older.hasMoreCommits }));
+      setData((current) => ({ ...current, commits: [...current.commits, ...older.commits].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)), hasMoreCommits: older.hasMoreCommits }));
       setCommitPage(nextPage);
+      setVisibleCommitCount((count) => count + 10);
     } catch (requestError) { setError(messageOf(requestError, "Older commits could not be loaded.")); }
     finally { setBusy(false); }
   };
@@ -41,9 +48,9 @@ export function GithubPanel({ projectId, initialUrl = "", canEdit = false }) {
     {error && <p className="ptx__error" role="alert">{error}</p>}
     {data && <>
       <div className="ptx__repo"><div><a href={data.repository.url} target="_blank" rel="noreferrer">{data.repository.name}</a><p>{data.repository.description || "No repository description"}</p></div><span>{data.repository.stars} stars</span></div>
-      <h5>Commits <small>({data.commits.length}{data.hasMoreCommits ? "+" : ""})</small></h5>
-      <ul className="ptx__list">{data.commits.map((commit) => <li key={commit.sha}><a href={commit.url} target="_blank" rel="noreferrer">{commit.message}</a><small>{commit.author} · {commit.date ? new Date(commit.date).toLocaleDateString() : "Date unknown"}</small></li>)}</ul>
-      {data.hasMoreCommits && <button type="button" disabled={busy} onClick={loadMoreCommits}>{busy ? "Loading…" : "Load older commits"}</button>}
+      <div className="ptx__commits-heading"><h5>Commit history</h5><span>Showing {Math.min(visibleCommitCount, data.commits.length)} of {data.commits.length}{data.hasMoreCommits ? "+" : ""}</span><a href={`${data.repository.url}/commits/${encodeURIComponent(data.repository.defaultBranch)}`} target="_blank" rel="noreferrer">View on GitHub ↗</a></div>
+      {data.commits.length ? <ol className="ptx__commits">{data.commits.slice(0, visibleCommitCount).map((commit) => <li key={commit.sha}><span className="ptx__commit-dot" aria-hidden="true" /><article><div className="ptx__commit-top"><a href={commit.url} target="_blank" rel="noreferrer">{commit.message}</a><a className="ptx__commit-sha" href={commit.url} target="_blank" rel="noreferrer" aria-label={`Open commit ${commit.sha.slice(0, 7)}`}>{commit.sha.slice(0, 7)}</a></div><div className="ptx__commit-meta"><span className="ptx__commit-author"><i aria-hidden="true">{commit.author.slice(0, 1).toUpperCase()}</i>{commit.author}</span><time dateTime={commit.date || undefined}>{commit.date ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(commit.date)) : "Date unknown"}</time></div></article></li>)}</ol> : <p className="ptx__note">This repository has no commits yet.</p>}
+      {(visibleCommitCount < data.commits.length || data.hasMoreCommits) && <button className="ptx__older-commits" type="button" disabled={busy} onClick={loadMoreCommits}>{busy ? "Loading…" : visibleCommitCount < data.commits.length ? "Show older commits" : "Load older commits"}</button>}
       <h5>Repository files <small>({data.files.length}{data.truncated ? "+" : ""})</small></h5>
       <input className="ptx__filter" value={filter} onChange={(event) => { setFilter(event.target.value); setFileLimit(200); }} placeholder="Filter file paths" aria-label="Filter repository files" />
       <ul className="ptx__files">{data.files.filter((file) => file.path.toLowerCase().includes(filter.toLowerCase())).slice(0, fileLimit).map((file) => <li key={file.path}><a href={file.url} target="_blank" rel="noreferrer">{file.path}</a><small>{file.size ? `${Math.ceil(file.size / 1024)} KB` : ""}</small></li>)}</ul>

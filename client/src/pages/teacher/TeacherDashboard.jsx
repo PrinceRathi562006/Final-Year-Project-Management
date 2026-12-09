@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { ArrowRight, ArrowUpRight, BookOpen, CalendarDays, CheckCircle2, Clock3, FileText, GraduationCap, MessageSquareText, RefreshCw, Sparkles, UsersRound } from "lucide-react";
+import { ArrowRight, ArrowUpRight, BookOpen, CalendarDays, CheckCircle2, Clock3, FileText, GraduationCap, MessageSquareText, RefreshCw, Sparkles, UsersRound, BriefcaseBusiness } from "lucide-react";
 import { fetchTeacherDashboard } from "../../store/slices/teacherSlice";
 import ProjectCountdown from "../../components/ProjectCountdown";
 import "./TeacherDashboard.css";
@@ -71,7 +71,7 @@ export default function TeacherDashboard() {
           {upcomingDeadlines.length ? <ul className="teacher-home__deadlines">{upcomingDeadlines.map((project) => <li key={project._id}><span><small>{project.student?.name || "Student"}</small><strong>{project.title}</strong><ProjectCountdown deadline={project.deadline} /></span><time dateTime={project.deadline}><CalendarDays size={13} />{formatDate(project.deadline)}</time></li>)}</ul> : <div className="teacher-home__compact-empty">No upcoming project deadlines have been set.</div>}
         </div></section>
 
-      <section className="teacher-home__shortcuts" aria-label="Faculty workspace shortcuts"><div><span>YOUR FACULTY DESK</span><h2>Pick up where you left off</h2></div><div><Link to="/teacher/requests"><span><Clock3 size={16} /></span>Pending requests<ArrowRight size={14} /></Link><Link to="/teacher/students"><span><UsersRound size={16} /></span>Assigned students<ArrowRight size={14} /></Link><Link to="/teacher/files"><span><FileText size={16} /></span>Project files<ArrowRight size={14} /></Link></div></section>
+      <section className="teacher-home__shortcuts" aria-label="Faculty workspace shortcuts"><div><span>YOUR FACULTY DESK</span><h2>Pick up where you left off</h2></div><div><Link to="/teacher/requests"><span><Clock3 size={16} /></span>Pending requests<ArrowRight size={14} /></Link><Link to="/teacher/students"><span><UsersRound size={16} /></span>Assigned students<ArrowRight size={14} /></Link><Link to="/teacher/workspace"><span><BriefcaseBusiness size={16} /></span>Project workspace<ArrowRight size={14} /></Link><Link to="/teacher/files"><span><FileText size={16} /></span>Project files<ArrowRight size={14} /></Link></div></section>
 
       <footer className="teacher-home__footer"><span>PROJECT HUB <i /> FACULTY FIELDNOTES</span><span>GUIDANCE GIVES GOOD IDEAS ROOM TO GROW <ArrowUpRight size={13} /></span></footer>
     </div>

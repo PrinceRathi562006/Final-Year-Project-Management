@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { axiosInstance } from "../lib/axios";
 import ProjectTaskBoard from "./ProjectTaskBoard";
+import WorkspaceDialog from "../components/WorkspaceDialog";
+import "./WorkspaceTools.css";
 
 const WorkspaceTools = ({ userRole }) => {
   const [projects, setProjects] = useState([]);
+  const [projectPage, setProjectPage] = useState(1);
+  const [projectPages, setProjectPages] = useState(1);
   const [announcements, setAnnouncements] = useState([]);
   const [reports, setReports] = useState(null);
   const [details, setDetails] = useState({});
@@ -17,7 +21,10 @@ const WorkspaceTools = ({ userRole }) => {
   const [supervisorFilter, setSupervisorFilter] = useState("");
   const [notice, setNotice] = useState({ title: "", message: "" });
   const [error, setError] = useState("");
-  const load = async (search = "") => {
+  const [dialog, setDialog] = useState(null);
+  const [dialogBusy, setDialogBusy] = useState(false);
+  const [dialogError, setDialogError] = useState("");
+  const load = async (search = query, page = projectPage) => {
     setError("");
     try {
       const [archive, news, events, preferences] = await Promise.all([
@@ -28,6 +35,7 @@ const WorkspaceTools = ({ userRole }) => {
             department: departmentFilter,
             year: yearFilter,
             supervisor: supervisorFilter,
+            page,
             limit: 50,
           },
         }),
@@ -36,6 +44,8 @@ const WorkspaceTools = ({ userRole }) => {
         axiosInstance.get("/workspace/preferences"),
       ]);
       setProjects(archive.data.data.projects);
+      setProjectPage(archive.data.data.page || page);
+      setProjectPages(Math.max(1, archive.data.data.pages || 1));
       setCalendar(events.data.data.events);
       setEmailPreference(
         preferences.data.data.notificationPreferences.projectEmails !== false,
@@ -98,64 +108,32 @@ const WorkspaceTools = ({ userRole }) => {
       );
     }
   };
-  const addMilestone = async (project) => {
-    const title = window.prompt(`Milestone for ${project.title}:`);
-    if (!title?.trim()) return;
-    const dueDate = window.prompt("Due date (YYYY-MM-DD):");
-    if (!dueDate) return;
-    try {
-      await axiosInstance.post(
-        `/workspace/projects/${project._id}/milestones`,
-        { title, dueDate },
-      );
-      await load(query);
-    } catch (err) {
-      setError(err.response?.data?.message || "Milestone could not be added.");
-    }
+  const openDialog = (kind, project, milestone = null) => {
+    setDialogError("");
+    setDialog({ kind, project, milestone });
   };
-  const logContribution = async (project) => {
-    const description = window.prompt("What did you work on?");
-    if (!description?.trim()) return;
-    const hours = Number(window.prompt("Hours spent:", "1") || 0);
-    try {
-      await axiosInstance.post(
-        `/workspace/projects/${project._id}/contributions`,
-        { description, hours },
-      );
-      await load(query);
-    } catch (err) {
-      setError(
-        err.response?.data?.message || "Contribution could not be logged.",
-      );
-    }
+  const closeDialog = () => {
+    if (dialogBusy) return;
+    setDialog(null);
+    setDialogError("");
   };
-  const scoreRubric = async (project) => {
-    const criterion = window.prompt("Assessment criterion:");
-    if (!criterion?.trim()) return;
-    const score = Number(window.prompt("Score (0–100):", "80"));
+  const submitDialog = async (values) => {
+    if (!dialog) return;
+    const { kind, project, milestone } = dialog;
+    setDialogBusy(true);
+    setDialogError("");
     try {
-      await axiosInstance.post(`/workspace/projects/${project._id}/rubric`, {
-        criterion,
-        score,
-      });
+      if (kind === "milestone") await axiosInstance.post(`/workspace/projects/${project._id}/milestones`, { title: values.title.trim(), dueDate: values.dueDate });
+      if (kind === "contribution") await axiosInstance.post(`/workspace/projects/${project._id}/contributions`, { description: values.description.trim(), hours: Number(values.hours) });
+      if (kind === "rubric") await axiosInstance.post(`/workspace/projects/${project._id}/rubric`, { criterion: values.criterion.trim(), score: Number(values.score) });
+      if (kind === "peerReview") await axiosInstance.post(`/workspace/projects/${project._id}/peer-reviews`, { reviewee: values.reviewee, score: Number(values.score), comment: values.comment.trim() });
+      if (kind === "completeMilestone") await axiosInstance.patch(`/workspace/projects/${project._id}/milestones/${milestone._id}`, { status: "completed" });
+      setDialog(null);
       await load(query);
-    } catch (err) {
-      setError(
-        err.response?.data?.message || "Rubric score could not be saved.",
-      );
-    }
-  };
-  const completeMilestone = async (project, milestone) => {
-    try {
-      await axiosInstance.patch(
-        `/workspace/projects/${project._id}/milestones/${milestone._id}`,
-        { status: "completed" },
-      );
-      await load(query);
-    } catch (err) {
-      setError(
-        err.response?.data?.message || "Milestone could not be updated.",
-      );
+    } catch (requestError) {
+      setDialogError(requestError.response?.data?.message || "That change could not be saved. Please try again.");
+    } finally {
+      setDialogBusy(false);
     }
   };
   const toggleEmails = async (event) => {
@@ -168,28 +146,6 @@ const WorkspaceTools = ({ userRole }) => {
     } catch (err) {
       setEmailPreference(!enabled);
       setError(err.response?.data?.message || "Preference could not be saved.");
-    }
-  };
-  const reviewPeer = async (project) => {
-    const team = (project.teamMembers || []).filter(
-      (member) => member._id !== project.student?._id,
-    );
-    const reviewee = window.prompt(
-      `Teammate ID to review:\n${team.map((member) => `${member.name}: ${member._id}`).join("\n")}`,
-    );
-    if (!reviewee) return;
-    const score = Number(window.prompt("Contribution score (1–5):", "5"));
-    const comment = window.prompt("Comment (optional):", "") || "";
-    try {
-      await axiosInstance.post(
-        `/workspace/projects/${project._id}/peer-reviews`,
-        { reviewee, score, comment },
-      );
-      await load(query);
-    } catch (err) {
-      setError(
-        err.response?.data?.message || "Peer review could not be saved.",
-      );
     }
   };
   const downloadReport = () => {
@@ -222,21 +178,30 @@ const WorkspaceTools = ({ userRole }) => {
     anchor.click();
     URL.revokeObjectURL(url);
   };
+  const dialogConfig = dialog ? (() => {
+    if (dialog.kind === "milestone") return { eyebrow: dialog.project.title, title: "Add a milestone", description: "Give the project a clear next checkpoint.", submitLabel: "Add milestone", fields: [{ name: "title", label: "Milestone title", maxLength: 160, placeholder: "e.g. Submit the first prototype" }, { name: "dueDate", label: "Due date", type: "date" }] };
+    if (dialog.kind === "contribution") return { eyebrow: dialog.project.title, title: "Log your contribution", description: "Record the work you completed for this project.", submitLabel: "Save contribution", fields: [{ name: "description", label: "What did you work on?", type: "textarea", maxLength: 2000, placeholder: "Describe your contribution…" }, { name: "hours", label: "Hours spent", type: "number", min: 0.1, max: 24, step: 0.1, placeholder: "1" }] };
+    if (dialog.kind === "rubric") return { eyebrow: dialog.project.title, title: "Score the project", description: "Add an assessment criterion and its score.", submitLabel: "Save score", fields: [{ name: "criterion", label: "Assessment criterion", maxLength: 120, placeholder: "e.g. Research quality" }, { name: "score", label: "Score (0–100)", type: "number", min: 0, max: 100, step: 1, placeholder: "80" }] };
+    if (dialog.kind === "peerReview") {
+      const teammates = (dialog.project.teamMembers || []).filter((member) => member._id !== dialog.project.student?._id);
+      return { eyebrow: dialog.project.title, title: "Review a teammate", description: "Share a fair score and useful feedback with your project team.", submitLabel: "Submit review", fields: [{ name: "reviewee", label: "Teammate", type: "select", options: teammates.map((member) => ({ value: member._id, label: member.name || "Project teammate" })) }, { name: "score", label: "Contribution score (1–5)", type: "number", min: 1, max: 5, step: 1, placeholder: "5" }, { name: "comment", label: "Comment", type: "textarea", required: false, maxLength: 1000, placeholder: "Add a helpful note…" }] };
+    }
+    return { eyebrow: dialog.project.title, title: "Mark milestone complete?", description: `“${dialog.milestone.title}” will be marked as completed.`, submitLabel: "Mark complete", fields: [] };
+  })() : null;
   return (
-    <main className="max-w-6xl p-6 mx-auto space-y-8 text-slate-800">
+    <main className="workspace-hub">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.2em] text-indigo-600">
             ProjectHub workspace
           </p>
-          <h1 className="mt-2 text-3xl font-bold">
-            Project planning & archive
-          </h1>
+          <h1 className="mt-2 text-3xl font-bold">Projects in motion.</h1>
           <p className="mt-2 text-slate-500">
             Milestones, activity, contribution logs, assessment and
             announcements.
           </p>
         </div>
+        <div className="workspace-hub__seal" aria-label={`${projects.length} projects in your workspace`}><strong>{String(projects.length).padStart(2, "0")}</strong><span>PROJECTS<br />IN VIEW</span><i /></div>
         <a
           className="px-4 py-2 font-medium text-white bg-indigo-600 rounded-lg"
           href={`${axiosInstance.defaults.baseURL}/workspace/calendar.ics`}
@@ -258,8 +223,8 @@ const WorkspaceTools = ({ userRole }) => {
         <article className="rounded-2xl border bg-white p-5 shadow-sm"><h2 className="font-semibold">Team workload</h2>{dashboard.workload.length ? <ul className="mt-3 space-y-2">{dashboard.workload.map(([name, count]) => <li className="flex justify-between text-sm" key={name}><span>{name}</span><strong>{count} open</strong></li>)}</ul> : <p className="mt-3 text-sm text-slate-500">Assign open tasks to see workload.</p>}</article>
         <article className="rounded-2xl border bg-white p-5 shadow-sm"><h2 className="font-semibold">Recent project activity</h2>{dashboard.recent.length ? <ul className="mt-3 space-y-2">{dashboard.recent.map((item) => <li className="flex justify-between gap-2 text-sm" key={item._id}><span>{item.action}: {item.details}</span><time className="shrink-0 text-xs text-slate-400">{new Date(item.createdAt).toLocaleDateString()}</time></li>)}</ul> : <p className="mt-3 text-sm text-slate-500">Project activity will appear here.</p>}</article>
       </section>}
-      <section className="p-5 bg-white border shadow-sm rounded-2xl">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <section className="workspace-projects p-5 bg-white border shadow-sm rounded-2xl">
+        <div className="workspace-projects__head flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h2 className="text-xl font-semibold">Project archive</h2>
             <p className="text-sm text-slate-500">
@@ -270,7 +235,7 @@ const WorkspaceTools = ({ userRole }) => {
             className="flex flex-wrap gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              load(query);
+              load(query, 1);
             }}
           >
             <input
@@ -315,12 +280,12 @@ const WorkspaceTools = ({ userRole }) => {
             <button className="px-4 py-2 border rounded-lg">Search</button>
           </form>
         </div>
-        <div className="grid gap-3">
+        <div className="workspace-projects__list grid gap-3">
           {projects.map((project) => {
             const data = details[project._id];
             return (
-              <article key={project._id} className="p-4 border rounded-xl">
-                <div className="flex flex-wrap justify-between gap-2">
+              <article key={project._id} className="workspace-project p-4 border rounded-xl">
+                <div className="workspace-project__head flex flex-wrap justify-between gap-2">
                   <div>
                     <h3 className="font-semibold">{project.title}</h3>
                     <p className="mt-1 text-sm text-slate-500">
@@ -332,14 +297,14 @@ const WorkspaceTools = ({ userRole }) => {
                   <div className="flex flex-wrap gap-2">
                     <button onClick={() => setActiveTaskProject(activeTaskProject === project._id ? null : project._id)} className="rounded-lg border px-3 py-1.5 text-sm">{activeTaskProject === project._id ? "Close board" : "Task board"}</button>
                     <button
-                      onClick={() => addMilestone(project)}
+                      onClick={() => openDialog("milestone", project)}
                       className="rounded-lg border px-3 py-1.5 text-sm"
                     >
                       Add milestone
                     </button>
                     {userRole === "Student" && (
                       <button
-                        onClick={() => logContribution(project)}
+                        onClick={() => openDialog("contribution", project)}
                         className="rounded-lg border px-3 py-1.5 text-sm"
                       >
                         Log contribution
@@ -347,7 +312,7 @@ const WorkspaceTools = ({ userRole }) => {
                     )}
                     {userRole !== "Student" && (
                       <button
-                        onClick={() => scoreRubric(project)}
+                        onClick={() => openDialog("rubric", project)}
                         className="rounded-lg border px-3 py-1.5 text-sm"
                       >
                         Score rubric
@@ -364,8 +329,8 @@ const WorkspaceTools = ({ userRole }) => {
                 </p>
                 {activeTaskProject === project._id && <ProjectTaskBoard project={project} initialTasks={data?.tasks || []} milestones={data?.milestones || []} initialWorkspace={data || {}} canEditGithub={userRole === "Student" || userRole === "Admin"} onRefresh={(updated) => setDetails((current) => ({ ...current, [project._id]: updated }))} />}
                 {data && (
-                  <div className="grid gap-4 pt-4 mt-4 border-t md:grid-cols-2">
-                    <div>
+                  <div className="workspace-project__details grid gap-4 pt-4 mt-4 border-t md:grid-cols-2">
+                    <div className="workspace-project__detail">
                       <h4 className="text-sm font-semibold">Milestones</h4>
                       {data.milestones?.length ? (
                         <ul className="mt-2 space-y-2">
@@ -386,7 +351,7 @@ const WorkspaceTools = ({ userRole }) => {
                                 <button
                                   className="text-xs text-indigo-600"
                                   onClick={() =>
-                                    completeMilestone(project, item)
+                                    openDialog("completeMilestone", project, item)
                                   }
                                 >
                                   Complete
@@ -401,7 +366,7 @@ const WorkspaceTools = ({ userRole }) => {
                         </p>
                       )}
                     </div>
-                    <div>
+                    <div className="workspace-project__detail">
                       <h4 className="text-sm font-semibold">Recent activity</h4>
                       {data.activity?.length ? (
                         <ul className="mt-2 space-y-1 text-sm text-slate-600">
@@ -426,7 +391,7 @@ const WorkspaceTools = ({ userRole }) => {
                         </p>
                       )}
                     </div>
-                    <div>
+                    <div className="workspace-project__detail">
                       <h4 className="text-sm font-semibold">
                         Team contributions
                       </h4>
@@ -447,7 +412,7 @@ const WorkspaceTools = ({ userRole }) => {
                         </p>
                       )}
                     </div>
-                    <div>
+                    <div className="workspace-project__detail">
                       <h4 className="text-sm font-semibold">
                         Assessment rubric
                       </h4>
@@ -482,6 +447,7 @@ const WorkspaceTools = ({ userRole }) => {
             </p>
           )}
         </div>
+        {projectPages > 1 && <nav className="workspace-projects__pagination" aria-label="Project archive pages"><span>Page {projectPage} of {projectPages}</span><div><button type="button" disabled={projectPage <= 1} onClick={() => load(query, projectPage - 1)}>Previous</button><button type="button" disabled={projectPage >= projectPages} onClick={() => load(query, projectPage + 1)}>Next</button></div></nav>}
       </section>
       {userRole === "Student" &&
         projects.some((project) => project.teamMembers?.length > 1) && (
@@ -500,7 +466,7 @@ const WorkspaceTools = ({ userRole }) => {
                 >
                   <span>{project.title}</span>
                   <button
-                    onClick={() => reviewPeer(project)}
+                    onClick={() => openDialog("peerReview", project)}
                     className="rounded-lg border px-3 py-1.5 text-sm"
                   >
                     Review teammate
@@ -547,15 +513,15 @@ const WorkspaceTools = ({ userRole }) => {
           </div>
         </section>
       )}
-      <section className="p-5 bg-white border shadow-sm rounded-2xl">
+      <section className="workspace-calendar p-5 bg-white border shadow-sm rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div className="workspace-calendar__heading">
             <h2 className="text-xl font-semibold">Upcoming calendar</h2>
             <p className="text-sm text-slate-500">
               Project and administrative deadlines visible to your role.
             </p>
           </div>
-          <label className="flex items-center gap-2 text-sm">
+          <label className="workspace-calendar__preference flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               checked={emailPreference}
@@ -571,12 +537,13 @@ const WorkspaceTools = ({ userRole }) => {
             .map((event, index) => (
               <article
                 key={`${event.title}-${index}`}
-                className="p-3 rounded-lg bg-slate-50"
+                className="workspace-calendar__event p-3 rounded-lg bg-slate-50"
               >
-                <small className="text-indigo-600">{event.kind}</small>
-                <p className="font-medium">{event.title}</p>
-                <time className="text-sm text-slate-500">
-                  {new Date(event.date).toLocaleString()}
+                <small>{event.kind}</small>
+                <p>{event.title}</p>
+                <time dateTime={event.date}>
+                  <span>{new Date(event.date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
+                  <span>{new Date(event.date).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
                 </time>
               </article>
             ))}
@@ -585,7 +552,7 @@ const WorkspaceTools = ({ userRole }) => {
           )}
         </div>
       </section>
-      <section className="grid gap-5 md:grid-cols-2">
+      <section className="workspace-announcements grid gap-5 md:grid-cols-2">
         <div className="p-5 bg-white border shadow-sm rounded-2xl">
           <h2 className="text-xl font-semibold">Announcements</h2>
           <div className="mt-4 space-y-3">
@@ -637,6 +604,7 @@ const WorkspaceTools = ({ userRole }) => {
           </form>
         )}
       </section>
+      <WorkspaceDialog open={Boolean(dialog)} {...(dialogConfig || {})} initialValues={dialog?.kind === "contribution" ? { hours: 1 } : dialog?.kind === "rubric" ? { score: 80 } : dialog?.kind === "peerReview" ? { score: 5 } : {}} busy={dialogBusy} error={dialogError} destructive={dialog?.kind === "completeMilestone"} onCancel={closeDialog} onSubmit={submitDialog} />
     </main>
   );
 };

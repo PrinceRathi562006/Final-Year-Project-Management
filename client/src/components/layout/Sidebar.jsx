@@ -34,12 +34,12 @@ const Sidebar = ({ open, setOpen, userRole, theme = "light", onThemeToggle = () 
           { name: "Home", path: "/teacher", icon: "home" },
           {
             name: "Pending Requests",
-            path: "/teacher/pending-requests",
+            path: "/teacher/requests",
             icon: "clock",
           },
           {
             name: "Assigned Students",
-            path: "/teacher/assigned-students",
+            path: "/teacher/students",
             icon: "users",
           },
           { name: "Files", path: "/teacher/files", icon: "folder" },
