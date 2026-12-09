@@ -451,8 +451,8 @@ const helpAssistant = asyncHandler(async (req, res) => {
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) return res.json({ success: true, data: { answer: fallbackHelpAnswer(question), source: "help" } });
   try {
     const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(12000), body: JSON.stringify({ model: process.env.OPENAI_MODEL, instructions: `You are ProjectHub's concise in-app guide. The current signed-in user is a ${req.user.role}. Help with the project management app, final-year project planning, and common academic project questions. Explain the relevant app section by its visible name. Do not claim to see private records or perform actions. Plain text, practical, warm, under 140 words.`, input: question, max_output_tokens: 300 }) });
-    const result = await response.json();
-    const answer = response.ok ? result.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text?.trim() : "";
+    const result = response.ok ? await response.json() : null;
+    const answer = result?.output?.flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text?.trim();
     return res.json({ success: true, data: { answer: answer || fallbackHelpAnswer(question), source: answer ? "ai" : "help" } });
   } catch {
     return res.json({ success: true, data: { answer: fallbackHelpAnswer(question), source: "help" } });

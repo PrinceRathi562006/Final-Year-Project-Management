@@ -1,5 +1,6 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import { axiosInstance } from "../../lib/axios";
+import { toast } from "react-toastify";
 
 export const fetchStudentNotifications = createAsyncThunk(
   "notification/fetchStudentNotifications",
@@ -65,9 +66,15 @@ const notificationSlice = createSlice({
         state.list = state.list.map((item) => item._id === action.payload ? { ...item, isRead: true } : item);
         if (wasUnread) state.unreadCount = Math.max(0, state.unreadCount - 1);
       })
+      .addCase(markNotificationRead.rejected, (_state, action) => {
+        toast.error(action.payload || "Could not mark notification as read.");
+      })
       .addCase(markAllNotificationsRead.fulfilled, (state) => {
         state.list = state.list.map((item) => ({ ...item, isRead: true }));
         state.unreadCount = 0;
+      })
+      .addCase(markAllNotificationsRead.rejected, (_state, action) => {
+        toast.error(action.payload || "Could not mark notifications as read.");
       });
   },
 });

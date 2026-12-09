@@ -5,6 +5,17 @@
 /* Shared warm neutral palette. AdminDashboard keeps its own page styling. */
 @layer base {
   :root {
+    --field-ink: #302c25;
+    --field-muted: #756d60;
+    --field-paper: #f8f3e8;
+    --field-raised: #fffaf0;
+    --field-line: #d4c9b5;
+    --field-green: #596f61;
+    --field-green-soft: #e9efe5;
+    --field-gold: #98764f;
+    --field-danger: #965e50;
+    --field-radius: 10px;
+    --field-shadow: 0 8px 24px rgb(48 44 37 / 0.07);
     --background: 40 37% 93%; /* #F5F0E6 */
     --foreground: 60 10% 14%; /* #292820 */
     --primary: 145 13% 37%; /* #536B5C */

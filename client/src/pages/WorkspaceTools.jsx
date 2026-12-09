@@ -476,44 +476,37 @@ const WorkspaceTools = ({ userRole }) => {
           </section>
         )}
       {userRole === "Admin" && reports && (
-        <section className="space-y-3">
-          <div className="flex justify-end">
-            <button
-              onClick={downloadReport}
-              className="px-4 py-2 text-sm bg-white border rounded-lg"
-            >
-              Export CSV report
-            </button>
-          </div>
-          <div className="grid gap-4 md:grid-cols-3">
+        <section className="workspace-reports" aria-labelledby="workspace-reports-title">
+          <header className="workspace-reports__header">
+            <div><span>PROJECT OFFICE / OVERVIEW</span><h2 id="workspace-reports-title">Work at a glance</h2><p>Project, task, and supervision data across your workspace.</p></div>
+            <button type="button" onClick={downloadReport}>Export CSV report</button>
+          </header>
+          <div className="workspace-reports__grid">
             {[
-              ["Project status", reports.byStatus],
-              ["Departments", reports.byDepartment],
-              ["Supervisor load", reports.bySupervisor],
-              ["Task completion", reports.byTaskStatus],
-              ["Task workload", reports.taskWorkload],
-              ["Project health", reports.projectHealth],
-              ["Time logged", reports.taskHours],
-            ].map(([title, rows]) => (
-              <article
-                key={title}
-                className="p-5 bg-white border shadow-sm rounded-2xl"
-              >
-                <h2 className="font-semibold">{title}</h2>
-                <ul className="mt-3 space-y-2 text-sm">
-                  {rows?.map((row, i) => (
-                    <li key={i} className="flex justify-between gap-2">
-                      <span>{row._id || row.supervisor || row.assignee || row.member || row.project || "Unassigned"}</span>
-                      <strong>{row.count ?? row.hours ?? (row.total !== undefined ? `${row.completed}/${row.total} · ${row.health}` : "—")}</strong>
-                    </li>
-                  ))}
-                </ul>
+              ["Project status", reports.byStatus, "status"],
+              ["Departments", reports.byDepartment, "count"],
+              ["Supervisor load", reports.bySupervisor, "count"],
+              ["Task completion", reports.byTaskStatus, "tasks"],
+              ["Task workload", reports.taskWorkload, "count"],
+              ["Project health", reports.projectHealth, "health"],
+              ["Time logged", reports.taskHours, "hours"],
+            ].map(([title, rows, kind]) => (
+              <article className={`workspace-reports__card workspace-reports__card--${kind}`} key={title}>
+                <header><span aria-hidden="true" /><h3>{title}</h3></header>
+                {rows?.length ? <ul>{rows.map((row, i) => {
+                  const label = row._id || row.supervisor || row.assignee || row.member || row.project || "Unassigned";
+                  if (kind === "tasks") {
+                    const percent = row.total ? Math.round((row.completed / row.total) * 100) : 0;
+                    return <li className="workspace-reports__task-row" key={`${label}-${i}`}><div><span>{label}</span><strong>{row.completed}/{row.total}</strong></div><div className="workspace-reports__track" role="img" aria-label={`${label}: ${percent}% complete`}><i style={{ width: `${percent}%` }} /></div><small>{percent}% complete</small></li>;
+                  }
+                  const value = kind === "health" ? `${row.total || 0} · ${row.health || "No status"}` : kind === "hours" ? `${Number(row.hours || 0).toFixed(1)} h` : row.count ?? row.total ?? "—";
+                  return <li key={`${label}-${i}`}><span>{label}</span><strong>{value}</strong></li>;
+                })}</ul> : <div className="workspace-reports__empty"><span aria-hidden="true">—</span><p>{kind === "tasks" ? "No tasks have been added yet." : kind === "hours" ? "No task time has been logged yet." : kind === "health" ? "Project health data will appear as tasks are planned." : "No data to show yet."}</p></div>}
               </article>
             ))}
           </div>
         </section>
-      )}
-      <section className="workspace-calendar p-5 bg-white border shadow-sm rounded-2xl">
+      )}      <section className="workspace-calendar p-5 bg-white border shadow-sm rounded-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="workspace-calendar__heading">
             <h2 className="text-xl font-semibold">Upcoming calendar</h2>

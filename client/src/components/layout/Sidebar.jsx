@@ -22,12 +22,14 @@ const Sidebar = ({ open, setOpen, userRole, theme = "light", onThemeToggle = () 
           },
           { name: "Supervisor", path: "/student/supervisor", icon: "user" },
           { name: "Feedback", path: "/student/feedback", icon: "chat" },
+          { name: "Meetings", path: "/student/meetings", icon: "calendar" },
           { name: "Project workspace", path: "/student/workspace", icon: "calendar" },
           {
             name: "Notifications",
             path: "/student/notifications",
             icon: "bell",
           },
+          { name: "Profile", path: "/student/profile", icon: "user" },
         ];
       case "Teacher":
         return [
@@ -336,7 +338,9 @@ const Sidebar = ({ open, setOpen, userRole, theme = "light", onThemeToggle = () 
           <nav className="sidebar-navigation flex-1 px-4 py-6 space-y-2" aria-label="Primary navigation">
             <p className={`sidebar-navigation__label ${open ? "is-visible" : "is-hidden"}`}>Workspace</p>
             {navigationItems.map((item) => {
-              const isActive = location.pathname === item.path;
+              const isActive = ["/student", "/teacher", "/admin"].includes(item.path)
+                ? location.pathname === item.path
+                : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
 
               return (
                 <NavLink
@@ -346,8 +350,8 @@ const Sidebar = ({ open, setOpen, userRole, theme = "light", onThemeToggle = () 
                   className={({ isActive }) => `
                     sidebar-navigation__link flex items-center px-4 py-3 rounded-lg transition-all duration-200
                     ${isActive
-                      ? "sidebar-navigation__link--active bg-blue-50 text-blue-700 border-r-4 border-blue-500"
-                      : "text-slate-700 hover:bg-slate-100 hover:text-blue-600"
+                      ? "sidebar-navigation__link--active bg-[#e9efe5] text-[#405747] border-r-4 border-[#718678]"
+                      : "text-slate-700 hover:bg-[#f4efe5] hover:text-[#405747]"
                     }
                   `}
                   title={!open ? item.name : undefined}

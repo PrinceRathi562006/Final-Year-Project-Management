@@ -28,10 +28,13 @@ export default function TeacherDashboard() {
 
   const stats = [
     { label: "STUDENTS GUIDED", value: `${dashboardStats.assignedStudents || 0}${dashboardStats.studentCapacity ? ` / ${dashboardStats.studentCapacity}` : ""}`, icon: UsersRound, note: "Current supervision load" },
-    { label: "PENDING REQUESTS", value: dashboardStats.pendingRequests || 0, icon: Clock3, note: "Introductions to review", to: "/teacher/requests" },
-    { label: "ACTIVE PROJECTS", value: dashboardStats.activeProjects || 0, icon: BookOpen, note: "Ideas in progress" },
+    { label: "PENDING REVIEWS", value: dashboardStats.pendingReviews || 0, icon: Clock3, note: "Proposals to review", to: "/teacher/students" },
+    { label: "MEETINGS TO REVIEW", value: dashboardStats.pendingMeetings || 0, icon: CalendarDays, note: "Student requests", to: "/teacher/meetings" },
     { label: "SHARED FILES", value: dashboardStats.sharedFiles || 0, icon: FileText, note: "Student materials" },
   ];
+  const nextDeadline = [...upcomingDeadlines].sort((a, b) => new Date(a.deadline) - new Date(b.deadline))[0];
+  const recommendedLink = dashboardStats.pendingRequests ? "/teacher/requests" : dashboardStats.pendingMeetings ? "/teacher/meetings" : dashboardStats.pendingReviews ? "/teacher/students" : nextDeadline ? "/teacher/students" : "/teacher/workspace";
+  const recommendation = dashboardStats.pendingRequests ? `${dashboardStats.pendingRequests} student ${dashboardStats.pendingRequests === 1 ? "request is" : "requests are"} waiting for your response.` : dashboardStats.pendingMeetings ? `${dashboardStats.pendingMeetings} meeting ${dashboardStats.pendingMeetings === 1 ? "request needs" : "requests need"} a response.` : dashboardStats.pendingReviews ? `${dashboardStats.pendingReviews} proposal ${dashboardStats.pendingReviews === 1 ? "is" : "are"} waiting for your review.` : nextDeadline ? `${nextDeadline.title} is coming up for ${nextDeadline.student?.name || "a student"}.` : "Check in on project progress or plan the next milestone with your students.";
 
   return <main className="teacher-home">
     <div className="teacher-home__ambient" aria-hidden="true"><i /><i /><span /></div>
@@ -42,6 +45,8 @@ export default function TeacherDashboard() {
         <div><span className="teacher-home__kicker"><Sparkles size={13} /> YOUR STUDENTS, IDEAS &amp; MILESTONES</span><h1>Good morning,<br /><em>{firstName(authUser?.name)}.</em></h1><p>A clear view of the people you guide and the work moving forward across their projects.</p></div>
         <div className="teacher-home__seal" aria-hidden="true"><GraduationCap size={29} /><span>FACULTY<br />PROJECT DESK</span><i /></div>
       </section>
+
+      <section className="teacher-next-step" aria-label="Recommended next step"><span className="teacher-next-step__number">NEXT</span><div><small>YOUR NEXT STEP</small><strong>{recommendation}</strong><p>Keep reviews, meetings, and project progress moving from one place.</p></div><Link to={recommendedLink}>Open workspace <ArrowRight size={15} /></Link></section>
 
       <section className="teacher-home__metrics" aria-label="Faculty overview">{stats.map((item) => {
         const Icon = item.icon;

@@ -1,5 +1,5 @@
 ﻿PROJECTHUB — PROJECT ANALYSIS REPORT
-Generated: 7 December 2026
+Updated: 9 December 2026
 
 1. PROJECT OVERVIEW
 ProjectHub is a browser-based application for coordinating final-year academic projects. It provides separate portals for administrators, teachers/supervisors, and students. Its workflows include project proposal review, supervisor assignment, groups, project files, milestones, task planning, team communication, meetings, feedback, GitHub progress review, notifications, and reporting.
@@ -30,11 +30,14 @@ Project and academic administration
 
 Reports and workspace
 • View counts by project status, student department, and supervisor, plus task status, task workload, project health, and recorded task hours.
+• Reports use responsive Fieldnotes-style cards, task-completion progress bars, and clear empty states when task, time, workload, or health data is not available.
 • Export available report data as a CSV file.
+• Project-register summary cards include unassigned-student and upcoming-milestone totals. Admin report statistics load only on the project register screen.
 • Open the shared project workspace to review the project archive, plans, milestones, activity, task boards, GitHub repositories, and calendar.
 
 4. TEACHER FEATURES
-• View the faculty dashboard, assigned student roster, pending supervision requests, and request history. Accept or reject requests.
+• View the faculty dashboard, assigned student roster, pending supervision requests, proposal review count, student meeting requests, and request history. Accept or reject requests.
+• Proposal review totals include all supervised projects, beyond the dashboard’s short recent-project preview. The dashboard recommends the next request, meeting, proposal review, or deadline action.
 • Review assigned students’ projects, project status, deadlines, feedback, and uploaded materials.
 • Preview or download files for projects within the teacher’s supervision scope.
 • Schedule meetings with students, respond to requests, and review meeting details and status.
@@ -43,12 +46,13 @@ Reports and workspace
 • Score project rubrics. Teachers can view GitHub commit history and tracked files for projects they are authorized to access; they cannot change the repository link.
 
 5. STUDENT FEATURES
-• View a dashboard with project status, deadlines, and supervisor information.
+• View a dashboard with project status, deadlines, supervisor information, project milestones, and a role-aware recommended next step.
 • Submit an individual project proposal, follow its status, and read remarks when changes are requested.
 • Browse supervisors, submit a supervision request with a message, and view request and assignment status.
 • Create or join groups, invite students by roll number, respond to invitations, choose a leader, and submit a group project proposal. Groups can be resubmitted after requested changes.
 • Upload and manage project files, view or download saved files, and delete files where the student is authorized. File versions are tracked by category and original filename.
-• View supervisor feedback and in-app notifications; update profile and password details.
+• View supervisor feedback and in-app notifications; filter by unread status, meetings, or deadlines; mark notifications as read; and follow links to relevant sections. Loading and read failures provide retry or error feedback.
+• Use a recent-notifications dropdown with an unread count and links to common update destinations. Update profile and password details.
 • Request or respond to project meetings.
 • Log project contributions with a description and hours. Submit or update a 1-to-5 peer review for another team member.
 • Use project milestones and task planning tools. Student milestone completion is submitted for staff sign-off.
@@ -71,9 +75,10 @@ Milestones, contributions, and assessment
 • Students log contribution descriptions and hours. Staff can assess work using rubric criteria and scores.
 • Students can submit or update peer reviews for teammates. Students see only peer reviews they submitted; staff can review project peer-review data.
 
-Project communication and optional assistant
+Project communication and help assistant
 • Project members and authorized staff can exchange text messages in the project chat. Messages can reference existing project files and use @mentions; mentioned project members receive notifications.
 • An optional AI project assistant can summarize project context, help plan or break down work, identify overdue work, and suggest priorities or tasks. Users review suggestions before adding generated tasks.
+• A floating help-chat icon is available across signed-in role workspaces. It answers common questions about proposals, supervisors, files, tasks, deadlines, groups, meetings, and feedback. The server uses OpenAI when configured and supplies built-in guidance when the API is missing or unavailable.
 
 GitHub review
 • Only public GitHub repositories can be linked. Students on the project and administrators can add or update the link.
@@ -99,7 +104,7 @@ Administrator: dashboard, students, teachers, supervisor assignment, project reg
 Teacher: dashboard, requests, assigned students, project files, meetings, groups, group categories, and project workspace.
 Student: dashboard, proposal submission, file uploads, supervisors, feedback, notifications, profile, meetings, groups, and project workspace.
 
-The project workspace contains archive filters, task boards, timelines, project chat, GitHub review, milestones, activity, contributions, rubric scores, announcements, reports for administrators, and calendar controls. Shared layout includes role-specific navigation, loading and error states, and notifications/toasts.
+The project workspace contains archive filters, task boards, timelines, project chat, GitHub review, milestones, activity, contributions, rubric scores, announcements, reports for administrators, and calendar controls. Shared layout includes role-specific navigation, current-section context, responsive dashboard recommendations, loading and error states, notification controls, a floating help chat, and action feedback. The faculty dashboard adapts to tablet and mobile screens and disables decorative movement when reduced motion is requested.
 
 10. TECHNOLOGY SUMMARY
 Frontend: React 19, Vite, React Router, Redux Toolkit, Axios, Tailwind CSS, Recharts, Three.js/React Three Fiber, Framer Motion, and Lucide icons.
@@ -111,6 +116,50 @@ The server requires MongoDB and a JWT secret. The frontend API address is config
 The repository includes server tests for group categories, project schema validation, role authorization, uploads, and security/workspace behavior. Client scripts provide lint, development, build, and preview commands.
 
 12. SCOPE AND LIMITATIONS
-ProjectHub supports text-based project chat, but does not provide video conferencing or a full learning-management system. GitHub integration reads public repositories only; it does not clone repositories, access private repositories, or write commits. AI assistant availability depends on server API configuration and external service availability. Cloudinary and SMTP features require their respective credentials. Institutions should define retention and deletion rules for student records and uploaded files before production use.
+ProjectHub supports text-based project chat, but does not provide video conferencing or a full learning-management system. GitHub integration reads public repositories only; it does not clone repositories, access private repositories, or write commits. The project-planning assistant depends on OpenAI configuration and service availability; the workspace help chat falls back to built-in answers when the AI service is unavailable. Cloudinary and SMTP features require their respective credentials. Institutions should define retention and deletion rules for student records and uploaded files before production use.
+
+13. PROBLEM STATEMENT
+Final-year project work can be spread across email, messaging applications, spreadsheets, and paper documents. This makes it harder for students to coordinate project work, for supervisors to follow progress and keep feedback together, and for administrators to track proposals, assignments, deadlines, and outcomes. ProjectHub provides a shared role-based workspace to bring these academic project activities into one application.
+
+14. PROJECT AIM AND OBJECTIVES
+Aim: develop a web application that supports the administration, supervision, planning, review, and communication needs of final-year academic projects.
+• Provide authenticated accounts and enforce role-specific access for administrators, teachers/supervisors, and students.
+• Support proposal submission and review, supervisor assignment, group projects, milestones, deadlines, and project files.
+• Give project teams task planning, progress tracking, contribution logging, and communication tools.
+• Give supervisors structured project oversight, feedback, meetings, and rubric assessment tools.
+• Give administrators user and project management, announcements, and project reporting tools.
+• Notify users about relevant project events and provide controlled access to project data and files.
+
+15. DEVELOPMENT APPROACH
+The repository implements a client/server web architecture. The React client presents role-based pages and calls a versioned REST API. Express routes, authentication middleware, role checks, validation, and controllers handle requests; Mongoose models persist records in MongoDB. Feature work is organized around the project lifecycle and shared workspace modules. The repository contains automated server tests for selected schema, authorization, upload, and workspace behavior. Do not describe a particular project-management methodology, development schedule, or completed manual test campaign unless the team can supply separate evidence for it.
+
+16. IMPLEMENTED ARCHITECTURE AND DATA MODEL
+Presentation layer: a React single-page application built and served with Vite. Protected routes and shared layouts provide separate portals for the three roles.
+Application layer: a Node.js/Express API under /api/v1 with authentication, administrator, student, teacher, notification, and workspace route groups. Cookie-based JWT authentication and role/project-scope authorization protect private operations.
+Data layer: MongoDB accessed through Mongoose. Core collections include users, projects, teams, supervisor requests, meeting requests, deadlines, notifications, announcements, group categories, and group subcategories. Project documents also contain or reference project files, tasks, subtasks, comments, time entries, milestones, rubric scores, contributions, peer reviews, activity, and chat messages.
+External services: Cloudinary for configured file uploads, SMTP for email, GitHub API for public repository review, and optional OpenAI integration for project planning and help chat. These integrations depend on server configuration and network availability.
+
+17. IMPLEMENTATION STATUS AGAINST THE ORIGINAL SYNOPSIS
+The accompanying ProjectHub_Synopsis.pdf describes both intended features and some features that are not present in this repository. Use this report and the current application as the source for claims about what has been implemented.
+• Implemented in the repository: three role portals (the code calls the supervisor role Teacher), project proposal/review workflows, supervisor requests, groups, tasks, meetings, milestones, project files, feedback, notifications, administrative reporting, public GitHub repository review, text project chat, and optional AI assistance.
+• Changed or limited: student and teacher accounts are created by an administrator rather than through public registration. Chat is text-based and should not be presented as real-time unless a live implementation is separately demonstrated. GitHub access is limited to public repositories. The AI help chat has built-in fallback answers, while AI project-planning features still depend on OpenAI configuration.
+• Not found as implemented features in the current client/server source: a public project showcase/Explore feed, project likes or bookmarks, developer leaderboards, the synopsis's weighted community project score, and public developer portfolio pages. Do not claim these as completed features in a presentation or final report without implementing and verifying them.
+
+18. TESTING AND EVIDENCE TO INCLUDE
+The repository has server-side automated tests covering group categories, project schema validation, role authorization, upload limits, and selected workspace/security behavior. This report does not state a current pass count because test results depend on running the current checkout in the target environment. The client provides lint and production-build scripts; their latest results should be recorded separately before submission.
+For a final academic report or presentation, add evidence from the actual run: a role-based test-case table with expected and observed results, screenshots of the major workflows, responsive/mobile checks, and deployment details if the application is hosted. Include dates and any environment limitations. Do not present planned checks as completed results.
+
+19. EXPECTED OUTCOMES AND PROJECT CONCLUSION
+The implemented application brings project administration, student and supervisor workflows, project planning, review, files, communication, and reporting into one role-protected web platform. It demonstrates a full-stack application built with React, Node.js, Express, and MongoDB, with additional integrations for storage, email, GitHub, and optional AI. Its practical value is a more centralized way to coordinate project work and retain review information. The repository alone does not prove institutional deployment, user acceptance, or measured improvements; those outcomes require deployment and evaluation evidence.
+
+20. FUTURE WORK
+Potential extensions include a public project showcase and portfolio pages, project likes/bookmarks and leaderboards, mobile-device testing or a dedicated mobile client, richer institutional analytics, real-time messaging, private-repository support, and certificates or recommendation features. Prioritize these only after confirming institutional requirements, privacy needs, and feasibility. These items are proposals, not current capabilities.
+
+21. PROJECT DETAILS FOR ACADEMIC COVER PAGES
+The supplied synopsis identifies the project as “ProjectHub: Collaborative Project Development, Review & Showcase Platform.” It lists the course as B.Tech Computer Science & Engineering, Project-I (Semester Project), at Geeta University, Panipat, and names Prince (Roll No. 2401301022, Section B) as group leader, with Nishant (Roll No. 2401301149, Section B) and Pushp (Roll No. 2401301143, Section B) as group members. Confirm these details and add the academic year, faculty/supervisor name, department formatting, and submission date required by the institution before using them in a final document.
+
+22. SOURCE MATERIALS AND ITEMS TO COMPLETE BEFORE SUBMISSION
+Repository sources: README.md, client and server source code, server test files, and configuration examples. Project context: ProjectHub_Synopsis.pdf. The synopsis is useful for the original motivation and proposed scope, but some of its features differ from the implemented application; Section 17 records the differences found during source review.
+This text file is a detailed content source, not a finished, evidence-complete academic report. Add or verify: system architecture and use-case diagrams, database/ER diagram, interface screenshots, actual test results, deployment URL and environment if deployed, project timeline and individual contributions, references required by the institution, and any required acknowledgements or declaration pages. Do not include secrets, real user data, or private uploaded files in screenshots.
 
 END OF REPORT

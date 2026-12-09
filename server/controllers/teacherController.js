@@ -30,10 +30,12 @@ const resolveTeacherFilePath = (storedPath, projectId) => {
 
 const getDashboard = asyncHandler(async (req, res) => {
   const teacherId = req.user._id;
-  const [assignedStudents, pendingRequests, directlySupervisedProjects] = await Promise.all([
+  const [assignedStudents, pendingRequests, directlySupervisedProjects, pendingMeetings, pendingReviews] = await Promise.all([
     User.find({ role: "Student", supervisor: teacherId }).select("name email department createdAt").sort({ updatedAt: -1 }).lean(),
     requestService.getPendingRequests(teacherId),
     Project.find({ team: null, supervisor: teacherId }).select("student").lean(),
+    MeetingRequest.countDocuments({ supervisor: teacherId, direction: "student_to_teacher", status: "pending" }),
+    Project.countDocuments({ team: null, supervisor: teacherId, status: "pending" }),
   ]);
   const studentMap = new Map(assignedStudents.map((student) => [String(student._id), student]));
   const directStudentIds = [...new Set(directlySupervisedProjects.map((project) => String(project.student)))];
@@ -56,7 +58,9 @@ const getDashboard = asyncHandler(async (req, res) => {
     assignedStudents: students.length,
     studentCapacity: Number(req.user.maxStudents) || 0,
     pendingRequests: pendingRequests.length,
+    pendingMeetings,
     activeProjects: projects.filter((project) => ["pending", "approved"].includes(project.status)).length,
+    pendingReviews,
     sharedFiles: projects.reduce((sum, project) => sum + (project.files?.length || 0), 0),
   };
   res.status(200).json({ success: true, data: { stats, students: students.slice(0, 5), projects: projects.slice(0, 5), upcomingDeadlines } });

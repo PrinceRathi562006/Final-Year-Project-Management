@@ -6,6 +6,7 @@ import { logout } from "../../store/slices/authSlice";
 import { fetchStudentNotifications } from "../../store/slices/notificationSlice";
 import Navbar from "./Navbar";
 import Sidebar from "./Sidebar";
+import HelpAssistant from "./HelpAssistant";
 import "./AdminWorkspaceFrame.css";
 import "./AdminWorkspaceRedesign.css";
 
@@ -47,6 +48,10 @@ const teacherNavigation = [
   { to: "/teacher/group-categories", label: "Group categories" },
 ];
 
+const sectionNames = {
+  Home: "Home", students: "Students", teachers: "Faculty", "assign-supervisor": "Mentor matches", deadlines: "Milestones", projects: "Project atlas", groups: "Groups", "group-categories": "Group categories", workspace: "Project workspace", requests: "Requests", files: "Project files", meetings: "Meetings", "submit-proposal": "Proposal", "upload-files": "Upload files", supervisor: "Supervisors", feedback: "Feedback", notifications: "Notifications", profile: "Profile",
+};
+
 const DashboardLayout = ({ userRole }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [theme, setTheme] = useState(() => window.localStorage.getItem("manage-students-theme") === "light" ? "light" : "dark");
@@ -59,6 +64,8 @@ const DashboardLayout = ({ userRole }) => {
   const { authUser } = useSelector((state) => state.auth);
   const unreadCount = useSelector((state) => state.notification?.unreadCount || 0);
   const activeTheme = userRole === "Admin" || userRole === "Teacher" ? "light" : theme;
+  const activePath = location.pathname.split("/").filter(Boolean).at(-1) || "Home";
+  const sectionName = sectionNames[activePath] || "Workspace";
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
@@ -152,12 +159,15 @@ const DashboardLayout = ({ userRole }) => {
           <div className={useAdminFrame ? (isAdminLanding ? "admin-landing-page" : "admin-workspace-page") : "min-w-0 w-full p-6"}>
             <Suspense fallback={<div className="route-loading route-loading--inline" role="status" aria-live="polite"><span className="route-loading__icon" aria-hidden="true" /><span>Opening this sectionâ€¦</span></div>}>
               <div className="app-page-transition" key={location.pathname}>
+                {!isAdminLanding && <div className="workspace-context" aria-label="Current location"><span>{userRole === "Admin" ? "PROJECT OFFICE" : userRole === "Teacher" ? "FACULTY FIELDNOTES" : "STUDENT FIELDNOTES"}</span><strong>{sectionName}</strong></div>}
                 <Outlet context={{ theme: activeTheme, setTheme }} />
               </div>
             </Suspense>
           </div>
         </main>
       </div>
+
+      {authUser && <HelpAssistant userRole={userRole} />}
 
       {/* Mobile overlay */}
       {sidebarOpen && (

@@ -4,6 +4,7 @@ import { useOutletContext } from "react-router-dom";
 import { AlertCircle, CalendarDays, Check, ChevronDown, Download, ExternalLink, FolderKanban, LoaderCircle, Search, X } from "lucide-react";
 import { axiosInstance } from "../../lib/axios";
 import { getAllProjects, updateProjectDeadline, updateProjectStatus } from "../../store/slices/projectSlice";
+import { getAdminDashboardStats } from "../../store/slices/adminSlice";
 import "./AdminRecords.css";
 
 const readable = (value = "") => String(value).replace(/[_-]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -19,6 +20,7 @@ const ProjectsPage = () => {
   const dispatch = useDispatch();
   const { theme = "light" } = useOutletContext() || {};
   const { projects = [], loading, updatingId, error } = useSelector((state) => state.project || {});
+  const officeStats = useSelector((state) => state.admin?.stats || {});
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState(null);
@@ -27,7 +29,10 @@ const ProjectsPage = () => {
   const [rejectionRemarks, setRejectionRemarks] = useState("");
   const [fileError, setFileError] = useState("");
 
-  useEffect(() => { dispatch(getAllProjects()); }, [dispatch]);
+  useEffect(() => {
+    dispatch(getAllProjects());
+    dispatch(getAdminDashboardStats());
+  }, [dispatch]);
 
   const filtered = useMemo(() => {
     const search = query.trim().toLowerCase();
@@ -93,7 +98,7 @@ const ProjectsPage = () => {
           <div className="ar-seal" aria-hidden="true"><FolderKanban size={22} /><span>STUDENT<br />PROJECTS</span></div>
         </header>
         <section className="ar-stat-grid" aria-label="Project totals">
-          {[ ["All projects", projects.length], ["Awaiting review", counts.pending || 0], ["Approved", counts.approved || 0], ["Completed", counts.completed || 0] ].map(([label, value]) => <article className="ar-stat" key={label}><span>{label}</span><strong>{value}</strong></article>)}
+          {[ ["All projects", projects.length], ["Awaiting review", counts.pending || 0], ["Students unassigned", officeStats.unassignedStudents ?? "—"], ["Upcoming milestones", officeStats.upcomingDeadlines ?? "—"] ].map(([label, value]) => <article className="ar-stat" key={label}><span>{label}</span><strong>{value}</strong></article>)}
         </section>
         <section className="ar-section">
           <div className="ar-section-heading"><div><span className="ar-kicker">THE PROJECT REGISTER</span><h2>Submitted work</h2></div><button className="ar-button ar-button--quiet" type="button" onClick={() => dispatch(getAllProjects())} disabled={loading}><LoaderCircle size={15} className={loading ? "ar-spin" : ""} /> Refresh</button></div>

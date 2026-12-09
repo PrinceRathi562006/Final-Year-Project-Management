@@ -68,6 +68,8 @@ export default function StudentDashboard() {
     { label: "Midterm", detail: midtermActive ? "Project in progress" : isCompleted ? "Checkpoint complete" : "After approval", done: isCompleted, current: midtermActive, to: "/student/feedback", icon: MessageSquareText },
     { label: "Final", detail: isCompleted ? "Project completed" : "Final review and submission", done: isCompleted, current: isCompleted, to: "/student/upload-files", icon: Check },
   ];
+  const nextStep = milestones.find((step) => !step.done) || milestones[milestones.length - 1];
+  const NextStepIcon = nextStep.icon;
 
   return (
     <main className="student-home">
@@ -86,6 +88,8 @@ export default function StudentDashboard() {
           </div>
           <div className="student-home__hero-mark" aria-hidden="true"><BookOpen size={32} /><span>IDEAS<br />IN PROGRESS</span><i /></div>
         </section>
+
+        <section className="student-next-step" aria-label="Recommended next step"><span className="student-next-step__icon"><NextStepIcon size={19} /></span><div><small>YOUR NEXT STEP</small><strong>{nextStep.label}: {nextStep.detail}</strong><p>{project?.status === "rejected" ? "Your supervisor's review notes are available with your proposal." : !project ? "Start by sharing a clear project idea for review." : !supervisorDone ? "A supervisor will help guide your project after proposal review." : "Keep your project moving with one small, focused action."}</p></div><Link to={nextStep.to}>Continue <ArrowRight size={15} /></Link></section>
 
         <section className="student-home__metrics" aria-label="Project summary">
           <article className="student-home__metric"><span className="student-home__metric-icon"><FileText size={17} /></span><span><small>PROJECT STATUS</small><strong>{isLoadingProject && !project ? "Loading" : status?.label || "No proposal"}</strong></span></article>

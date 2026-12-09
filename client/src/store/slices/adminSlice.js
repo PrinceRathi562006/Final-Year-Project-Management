@@ -102,6 +102,15 @@ export const getAllUsers = createAsyncThunk("getAllUsers", async (id, thunkAPI) 
   }
 });
 
+export const getAdminDashboardStats = createAsyncThunk("getAdminDashboardStats", async (_, thunkAPI) => {
+  try {
+    const response = await axiosInstance.get("/admin/dashboard-stats");
+    return response.data.data.stats;
+  } catch (error) {
+    return thunkAPI.rejectWithValue(error.response?.data?.message || "Could not load project office overview.");
+  }
+});
+
 export const assignSupervisor = createAsyncThunk("assignSupervisor", async ({ studentId, supervisorId }, thunkAPI) => {
   try {
     const res = await axiosInstance.put(`/admin/assign-supervisor/${studentId}`, { supervisorId: supervisorId || null });
@@ -142,6 +151,9 @@ const adminSlice = createSlice({
     })
     .addCase(getAllProjects.fulfilled, (state, action) => {
       state.projects = action.payload;
+    })
+    .addCase(getAdminDashboardStats.fulfilled, (state, action) => {
+      state.stats = action.payload;
     })
     .addCase(assignSupervisor.fulfilled, (state, action) => {
       const { student, teacher, previousTeacher } = action.payload;

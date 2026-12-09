@@ -1,4 +1,5 @@
 /* Warm editorial surfaces shared by the student, faculty and mentor ledgers. */
+.workspace-context{display:flex;align-items:center;gap:8px;min-height:28px;margin:0 0 10px;color:#8b806f;font:8px 'DM Mono',monospace;letter-spacing:.08em}.workspace-context strong{color:#716a5e;font:600 9px 'DM Sans',sans-serif;letter-spacing:0}
 .admin-workspace-header{border-color:#62574426;background:#e9e1d2;color:#322e27}
 .admin-workspace-brand{color:#322e27}.admin-workspace-brand>span{border-color:#786b553d;color:#947350}.admin-workspace-brand small{color:#817869}
 .admin-workspace-header nav a{color:#716a5e}.admin-workspace-header nav a:hover,.admin-workspace-header nav a.active{border-color:#796b5530;background:#f9f4e9;color:#352f26}

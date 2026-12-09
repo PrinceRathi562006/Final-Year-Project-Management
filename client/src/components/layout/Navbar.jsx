@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
-import { CalendarDays } from "lucide-react";
+import { Bell, CalendarDays, Check, ExternalLink, RefreshCw } from "lucide-react";
 import { logout } from "../../store/slices/authSlice";
+import { fetchStudentNotifications, markNotificationRead } from "../../store/slices/notificationSlice";
 import "./Navbar.css";
 
 const Navbar = ({ sidebarOpen, setSidebarOpen }) => {
@@ -10,6 +11,9 @@ const Navbar = ({ sidebarOpen, setSidebarOpen }) => {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const { authUser } = useSelector((state) => state.auth);
+  const notificationState = useSelector((state) => state.notification || {});
+  const notifications = notificationState.list || [];
+  const unreadCount = notificationState.unreadCount || 0;
 
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -41,6 +45,11 @@ const Navbar = ({ sidebarOpen, setSidebarOpen }) => {
     // dispatch(logout()).then(() => {
     //   navigate("/login");
     // });
+  };
+
+  const openNotifications = () => {
+    setNotificationsOpen((current) => !current);
+    if (!notificationsOpen && authUser?.role === "Student") dispatch(fetchStudentNotifications());
   };
 
   const getInitials = (name) => {
@@ -119,6 +128,7 @@ const Navbar = ({ sidebarOpen, setSidebarOpen }) => {
 
           {/* Right side */}
           <div className="app-navbar__actions flex items-center space-x-4">
+            {authUser?.role === "Student" && <div className="app-navbar__notification-wrap"><button type="button" className="app-navbar__notification-button" onClick={openNotifications} aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`} aria-expanded={notificationsOpen}><Bell size={18} />{unreadCount > 0 && <span>{unreadCount > 99 ? "99+" : unreadCount}</span>}</button>{notificationsOpen && <section className="app-navbar__notification-popover" aria-label="Recent notifications"><header><strong>Recent updates</strong><button type="button" onClick={() => { setNotificationsOpen(false); navigate("/student/notifications"); }}>View all</button></header>{notificationState.error ? <p role="alert">{notificationState.error} <button type="button" onClick={() => dispatch(fetchStudentNotifications())}><RefreshCw size={12} /> Retry</button></p> : notifications.length ? notifications.slice(0, 5).map((item) => <button className="app-navbar__notification-item" type="button" key={item._id} onClick={() => { setNotificationsOpen(false); if (!item.isRead) dispatch(markNotificationRead(item._id)); const destination = item.link?.startsWith("/") && !item.link.startsWith("//") ? item.link : item.type === "meeting" ? "/student/meetings" : item.type === "feedback" ? "/student/feedback" : item.type === "deadline" ? "/student/workspace" : item.type === "approval" || item.type === "rejection" ? "/student" : "/student/notifications"; navigate(destination); }}><span className={item.isRead ? "" : "is-unread"}><small>{item.type || "update"}</small><strong>{item.message}</strong></span>{item.isRead ? <Check size={14} /> : <ExternalLink size={14} />}</button>) : <p>No updates yet. New project and supervisor notes will appear here.</p>}</section>}</div>}
             <div className="app-navbar__datetime" aria-label={`Current date and time: ${currentDateLabel}, ${currentTimeLabel}`}>
               <span className="app-navbar__datetime-icon"><CalendarDays aria-hidden="true" /></span>
               <span className="app-navbar__datetime-copy"><strong>{currentDateLabel}</strong><small>{currentTimeLabel}</small></span>
